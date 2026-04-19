@@ -1,0 +1,5 @@
+project:
+  name: femiscraper
+  description: >
+    Prototipo de sistema RAG con interfaz MCP para extracción, clasificación
+    y consulta de noticias sobre femicidios en medios digitales de Jujuy (2025–).
