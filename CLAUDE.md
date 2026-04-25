@@ -40,7 +40,65 @@ El Tribuno · Somos Jujuy · Jujuy al Momento · El Submarino · Pregón · Todo
 
 Portal del Norte · Jujuy Noticias · Qué Pasa Jujuy · Jujuy al Día (⚠️ User-Agent browser obligatorio)
 
+## Cómo trabajar con el proyecto
+
+### Requisito previo
+
+```bash
+docker compose up -d postgres   # Postgres en localhost:5432
+```
+
+### Primer setup (una vez)
+
+```bash
+uv sync                          # instala dependencias
+cp .env.example .env             # configuración local
+uv run alembic upgrade head      # crea tabla noticias + enums + índices
+```
+
+### Desarrollo diario
+
+```bash
+# Código Python — iterar rápido en el host:
+uv run python -m femiscraper.main scrape --fuente somosjujuy
+
+# Tests:
+uv run pytest                    # suite completa
+uv run pytest tests/storage/ -v  # solo storage
+
+# Lint:
+uv run ruff check femiscraper/ tests/
+
+# Verificar schema en sync con models.py:
+uv run alembic check
+```
+
+### Migraciones de schema
+
+```bash
+# Generar migración tras cambiar models.py:
+uv run alembic revision --autogenerate -m "descripcion"
+
+# Aplicar:
+uv run alembic upgrade head
+
+# Rollback:
+uv run alembic downgrade -1
+```
+
+### Build Docker (validación pre-archive)
+
+```bash
+docker compose build
+docker compose run --rm app python -m femiscraper.main --help
+```
+
+### Nota: `uv run` vs Docker
+
+- **Desarrollo:** código Python con `uv run` en el host, Postgres en Docker
+- **Validación final:** `docker compose` completo antes de archivar un change
+
 ## Workflow OpenSpec
 
-Cada feature: `/opsx:propose "<feature>"` → revisar → `/opsx:apply` → `/opsx:archive`.
+Cada feature: `/openspec-propose "<feature>"` → revisar → `/openspec-apply-change` → `/openspec-archive-change`.
 Ver `openspec/GUIA-IMPLEMENTACION.md` para la secuencia completa de 13 changes.
