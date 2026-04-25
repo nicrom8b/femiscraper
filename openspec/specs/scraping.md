@@ -26,18 +26,20 @@ F3 (clasificación NLP), F4 (vectorización), F5 (RAG), F6 (servidor MCP).
 > ⚠️ **Pre-requisito:** las URLs y estructuras HTML deben validarse antes de implementar cada scraper.
 > Ver change `validate-sources` en `GUIA-IMPLEMENTACION.md`.
 
-| ID | Medio | URL sección policiales | Notas |
-|---|---|---|---|
-| eltribuno | El Tribuno Jujuy | https://www.eltribuno.com/jujuy/policiales | |
-| portaldelnorte | Portal del Norte | https://portaldelnorte.com/category/policiales | |
-| elsubmarino | El Submarino | https://elsubmarino.net/category/policiales | |
-| somosjujuy | Somos Jujuy | https://somosjujuy.com/category/policiales | |
-| jujuyalmomento | Jujuy al Momento | https://jujuyalmomento.com/category/policiales | |
-| pregon | Pregón | https://www.pregon.com.ar/category/policiales | |
-| jujuynoticias | Jujuy Noticias | https://jujuynoticias.com.ar/category/policiales | |
-| todojujuy | Todo Jujuy | https://todojujuy.com/category/policiales | |
-| quepasajujuy | Qué Pasa Jujuy | https://www.quepasajujuy.com.ar/category/policiales | |
-| jujuyaldia | Jujuy al Día | https://www.jujuyaldia.com.ar/category/policiales | ⚠️ bloquea bots IA — requiere User-Agent de browser |
+URLs verificadas el 2026-04-19 (change `validate-sources`). Todas responden HTTP 200.
+
+| ID | Medio | URL sección policiales | Referencia | Notas |
+|---|---|---|---|---|
+| eltribuno | El Tribuno Jujuy | https://www.eltribuno.com/jujuy/policiales | crashscraper | patrón crashscraper aplica |
+| portaldelnorte | Portal del Norte | https://portaldelnorte.com/category/policiales | ninguna | reimplementar — sin JSON-LD; paginación posiblemente AJAX |
+| elsubmarino | El Submarino | https://elsubmarinojujuy.com.ar/tag/policial/ | crashscraper | dominio corregido (era `elsubmarino.net`) |
+| somosjujuy | Somos Jujuy | https://www.somosjujuy.com.ar/policiales/ | crashscraper | dominio corregido (era `somosjujuy.com`) |
+| jujuyalmomento | Jujuy al Momento | https://www.jujuyalmomento.com/contenidos/policiales.html | crashscraper | ruta corregida (era `/category/policiales`) |
+| pregon | Pregón | https://www.pregon.com.ar/Policial | crashscraper | ruta corregida (era `/category/policiales`) |
+| jujuynoticias | Jujuy Noticias | https://jujuynoticias.com.ar/category/policiales | ninguna | reimplementar — selector `a.vw-post-box__link`; paginación posiblemente AJAX |
+| todojujuy | Todo Jujuy | https://www.todojujuy.com/policiales | crashscraper | ruta corregida (era `/category/policiales`) |
+| quepasajujuy | Qué Pasa Jujuy | https://www.quepasajujuy.com.ar/category/policiales | ninguna | reimplementar — selector `article.item.news.withlink`; sin paginación visible |
+| jujuyaldia | Jujuy al Día | https://www.jujuyaldia.com.ar/category/policiales | ninguna | reimplementar — ⚠️ User-Agent browser obligatorio; paginación WP `/page/N/`; JSON-LD vacío |
 
 ---
 

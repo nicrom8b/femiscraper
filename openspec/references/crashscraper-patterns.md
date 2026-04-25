@@ -294,19 +294,60 @@ Implementar siempre con fallback a selectores HTML.
 
 ## Registro de validación de URLs
 
-> A completar durante el change `validate-sources`. Marcar ✅ / ⚠️ / ❌ por medio y anotar divergencias respecto a lo documentado arriba.
+**Verificado:** 2026-04-19 · User-Agent browser · requests 2.33.1 / bs4 4.14.3
 
-| Medio | URL femiscraper probada | HTTP | Selectores OK | Divergencias observadas | Fecha verificación |
+| Medio | URL probada | HTTP | sel_matches | Divergencias vs spec | Estado |
 |---|---|---|---|---|---|
-| El Tribuno | | | | | |
-| Somos Jujuy | | | | | |
-| Jujuy al Momento | | | | | |
-| El Submarino | | | | | |
-| Pregón | | | | | |
-| Todo Jujuy | | | | | |
-| Portal del Norte | | | | | |
-| Jujuy Noticias | | | | | |
-| Qué Pasa Jujuy | | | | | |
-| Jujuy al Día | | | | | |
+| El Tribuno | https://www.eltribuno.com/jujuy/policiales | 200 | 17 | ninguna | ✅ usar crashscraper |
+| El Submarino | https://elsubmarinojujuy.com.ar/tag/policial/ | 200 | 2 | dominio era `elsubmarino.net` | ✅ usar crashscraper (URL corregida) |
+| Somos Jujuy | https://www.somosjujuy.com.ar/policiales/ | 200 | 39 | dominio era `somosjujuy.com` | ✅ usar crashscraper (URL corregida) |
+| Jujuy al Momento | https://www.jujuyalmomento.com/contenidos/policiales.html | 200 | 125 | ruta era `/category/policiales` | ✅ usar crashscraper (URL corregida) |
+| Pregón | https://www.pregon.com.ar/Policial | 200 | 5 | ruta era `/category/policiales` | ✅ usar crashscraper (URL corregida) |
+| Todo Jujuy | https://www.todojujuy.com/policiales | 200 | 43 | ruta era `/category/policiales` | ✅ usar crashscraper (URL corregida) |
+| Portal del Norte | https://portaldelnorte.com/category/policiales | 200 | n/a | sin referencia previa | ⚠️ reimplementar |
+| Jujuy Noticias | https://jujuynoticias.com.ar/category/policiales | 200 | n/a | sin referencia previa | ⚠️ reimplementar |
+| Qué Pasa Jujuy | https://www.quepasajujuy.com.ar/category/policiales | 200 | n/a | sin referencia previa | ⚠️ reimplementar |
+| Jujuy al Día | https://www.jujuyaldia.com.ar/category/policiales | 200 | n/a | sin referencia previa | ⚠️ reimplementar |
 
-> Los últimos cuatro medios **no tienen referencia en CrashScraper** — se implementan desde cero a partir de inspección manual del HTML durante `validate-sources`.
+---
+
+## Patrones para medios sin referencia CrashScraper
+
+> Inferidos de los snapshots HTML capturados durante `validate-sources` (2026-04-19).
+> Los snapshots están en `tests/fixtures/html/<fuente>/listado.html`.
+
+### Portal del Norte (`portaldelnorte`)
+
+- **Selector artículos:** `div.mvp-post-add-story a`
+- **URLs:** WordPress — `https://portaldelnorte.com/[slug]/`
+- **Fecha:** no detectada en JSON-LD (parsear del contenido del artículo)
+- **JSON-LD:** no disponible en listado
+- **Paginación:** no visible en snapshot — posiblemente AJAX; probar `?page=2` o scroll infinito
+- **Notas:** sin paginación clásica visible; verificar con GET manual a `?page=2` antes de implementar
+
+### Jujuy Noticias (`jujuynoticias`)
+
+- **Selector artículos:** `a.vw-post-box__link` dentro de `div.vw-post-box`
+- **Items por página:** 9
+- **URLs:** con fecha — `https://www.jujuynoticias.com.ar/YYYY/MM/DD/[slug]/` (fecha extraíble de URL)
+- **JSON-LD:** CollectionPage presente pero sin artículos individuales — no útil
+- **Paginación:** posiblemente AJAX; tiempo de carga alto (2423 ms)
+- **Notas:** la fecha está en la URL, no hace falta parsear HTML para eso
+
+### Qué Pasa Jujuy (`quepasajujuy`)
+
+- **Selector artículos:** `article.item.news.withlink`
+- **Items en snapshot:** 5
+- **URLs:** relativas — `https://www.quepasajujuy.com.ar/policiales/[slug]/`
+- **JSON-LD:** WebPage de sección (no artículos)
+- **Paginación:** no visible en snapshot — probar `?page=2`
+- **Notas:** pocas noticias en el snapshot; posible paginación oculta o carga AJAX
+
+### Jujuy al Día (`jujuyaldia`)
+
+- **Selector artículos:** `article.l-post.small-post`
+- **Items en snapshot:** 6
+- **URLs:** WordPress con fecha — `https://www.jujuyaldia.com.ar/YYYY/MM/DD/[slug]/`
+- **JSON-LD:** wrapper presente pero vacío — parsear HTML directamente
+- **Paginación:** estándar WordPress `/page/N/` ✅
+- **Notas:** ⚠️ requiere User-Agent browser (REQ-SCR-04); tamaño de respuesta alto (725 KB); la fecha está en la URL
