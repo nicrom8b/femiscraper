@@ -1,0 +1,123 @@
+import time
+from datetime import date
+from typing import TYPE_CHECKING, Iterator
+from urllib.parse import urljoin
+
+from bs4 import BeautifulSoup
+
+from femiscraper.scrapers.base import BaseScraper, RawArticle
+
+if TYPE_CHECKING:
+    from femiscraper.storage.repository import NoticiaRepository
+
+BASE_URL = "https://www.quepasajujuy.com.ar"
+LISTADO_URL = f"{BASE_URL}/category/policiales"
+
+_MESES_ABREV = {
+    "ene": 1, "feb": 2, "mar": 3, "abr": 4,
+    "may": 5, "jun": 6, "jul": 7, "ago": 8,
+    "sep": 9, "oct": 10, "nov": 11, "dic": 12,
+}
+
+
+class QuePasaJujuyScraper(BaseScraper):
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._session.verify = False  # quepasajujuy.com.ar usa cert auto-firmado
+
+    @property
+    def fuente(self) -> str:
+        return "quepasajujuy"
+
+    def _parsear_fecha(self, text: str) -> date | None:
+        # Formato: "19 Abr 2026" o "3 de mayo de 2026"
+        parts = text.strip().split()
+        if len(parts) >= 3:
+            try:
+                dia = int(parts[0])
+                mes_str = parts[1].lower().rstrip(".")
+                # Quitar "de" si está entre día y mes
+                if mes_str == "de" and len(parts) >= 4:
+                    mes_str = parts[2].lower().rstrip(".")
+                    anio = int(parts[-1])
+                else:
+                    anio = int(parts[-1])
+                mes = _MESES_ABREV.get(mes_str[:3])
+                if mes and 2000 <= anio <= 2100:
+                    return date(anio, mes, dia)
+            except (ValueError, IndexError):
+                pass
+        return None
+
+    def _parse_listado(self, html: str) -> list[str]:
+        soup = BeautifulSoup(html, "html.parser")
+        seen: set[str] = set()
+        urls = []
+        for art in soup.select("article.item.news.withlink"):
+            a = art.find("a", href=True)
+            if not a:
+                continue
+            url = urljoin(BASE_URL, a["href"])
+            if url not in seen:
+                seen.add(url)
+                urls.append(url)
+        return urls
+
+    def _parse_articulo(self, url: str, html: str) -> RawArticle | None:
+        soup = BeautifulSoup(html, "html.parser")
+
+        t = soup.find("time")
+        fecha = self._parsear_fecha(t.get_text(strip=True)) if t else None
+        if fecha is None:
+            return None
+
+        h1 = soup.find("h1")
+        titulo = h1.get_text(strip=True) if h1 else ""
+
+        content_div = soup.select_one("div.content.vsmcontent")
+        if content_div is None:
+            return None
+
+        contenido_crudo = str(content_div)
+        contenido = "\n\n".join(
+            p.get_text(strip=True)
+            for p in content_div.find_all("p")
+            if p.get_text(strip=True)
+        )
+
+        return RawArticle(
+            url=url,
+            titulo=titulo,
+            contenido=contenido,
+            contenido_crudo=contenido_crudo,
+            fecha=fecha,
+            fuente=self.fuente,
+        )
+
+    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        page = 1
+        while True:
+            url_pagina = f"{LISTADO_URL}?page={page}"
+            html_listado = self._get(url_pagina)
+            urls = self._parse_listado(html_listado)
+            if not urls:
+                break
+
+            parar = False
+            for url_art in urls:
+                if repo is not None and repo.existe(url_art):
+                    continue
+                html_art = self._get(url_art)
+                raw = self._parse_articulo(url_art, html_art)
+                if raw is None:
+                    continue
+                if raw.fecha < self.fecha_limite:
+                    parar = True
+                    break
+                yield raw
+
+            if parar:
+                break
+            page += 1
+            time.sleep(self.delay_pagina)
