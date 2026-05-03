@@ -98,6 +98,10 @@ docker compose run --rm app python -m femiscraper.main --help
 - **Desarrollo:** código Python con `uv run` en el host, Postgres en Docker
 - **Validación final:** `docker compose` completo antes de archivar un change
 
+## Convenciones de Git
+
+- **Nunca** agregar `Co-Authored-By: Claude` ni ninguna línea de co-autoría en los commits.
+
 ## Workflow OpenSpec
 
 Cada feature: `/openspec-propose "<feature>"` → revisar → `/openspec-apply-change` → `/openspec-archive-change`.
