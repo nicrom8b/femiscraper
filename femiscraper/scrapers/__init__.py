@@ -1,4 +1,5 @@
+from femiscraper.scrapers.elsubmarino import ElSubmarinoScraper
 from femiscraper.scrapers.eltribuno import ElTribunoScraper
 from femiscraper.scrapers.somosjujuy import SomosJujuyScraper
 
-__all__ = ["ElTribunoScraper", "SomosJujuyScraper"]
+__all__ = ["ElSubmarinoScraper", "ElTribunoScraper", "SomosJujuyScraper"]
