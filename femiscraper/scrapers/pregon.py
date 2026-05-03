@@ -1,0 +1,167 @@
+import json
+import re
+import time
+from datetime import date
+from typing import TYPE_CHECKING, Iterator
+
+from bs4 import BeautifulSoup
+
+from femiscraper.scrapers.base import BaseScraper, RawArticle
+
+if TYPE_CHECKING:
+    from femiscraper.storage.repository import NoticiaRepository
+
+BASE_URL = "https://www.pregon.com.ar/Policial"
+AJAX_URL = "https://www.pregon.com.ar/CalledConsultasExternas.php"
+SECTION_ID = 91  # sección "Policial" en el CMS de Pregón
+
+_AJAX_HEADERS = {
+    "Content-Type": "application/json",
+    "Referer": BASE_URL,
+    "X-Requested-With": "XMLHttpRequest",
+}
+
+_RE_ID = re.compile(r"/nota/(\d+)/")
+
+
+class PregonScraper(BaseScraper):
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._session.verify = False  # pregon.com.ar usa cert auto-firmado
+
+    @property
+    def fuente(self) -> str:
+        return "pregon"
+
+    def _links_pagina_inicial(self, html: str) -> list[str]:
+        soup = BeautifulSoup(html, "html.parser")
+        links = []
+        for h4 in soup.find_all("h4", class_="titulo"):
+            a = h4.find("a")
+            if a and a.get("href"):
+                links.append(a["href"])
+        return list(dict.fromkeys(links))
+
+    def _construir_payload(self, ids_vistos: list[int]) -> dict:
+        return {
+            "action": "Lastest",
+            "ContentsExist": ids_vistos,
+            "quantity": 10,
+            "section": SECTION_ID,
+        }
+
+    def _url_desde_id(self, id: int) -> str:
+        return f"https://www.pregon.com.ar/nota/{id}/"
+
+    def _id_desde_url(self, url: str) -> int | None:
+        m = _RE_ID.search(url)
+        return int(m.group(1)) if m else None
+
+    def _parsear_fecha_dd_mm_yyyy(self, fecha_str: str) -> date:
+        partes = fecha_str.strip().split("-")
+        if len(partes) != 3:
+            raise ValueError(f"Formato inesperado: {fecha_str!r}")
+        dia, mes, anio = partes
+        return date(int(anio), int(mes), int(dia))
+
+    def _parsear_articulo(self, url: str, html: str) -> RawArticle | None:
+        soup = BeautifulSoup(html, "html.parser")
+        news = None
+        for script in soup.find_all("script", type="application/ld+json"):
+            try:
+                data = json.loads(script.string or "")
+                items = data if isinstance(data, list) else [data]
+                news = next((i for i in items if i.get("@type") == "NewsArticle"), None)
+                if news:
+                    break
+            except (json.JSONDecodeError, ValueError):
+                continue
+
+        if not news:
+            return None
+
+        try:
+            fecha = self._parsear_fecha_dd_mm_yyyy(news.get("datePublished", ""))
+        except (ValueError, TypeError):
+            return None
+
+        h1 = soup.find("h1", class_="titulo")
+        titulo = (
+            h1.get_text(strip=True)
+            if h1
+            else news.get("headline", "").strip() or url.split("/")[-2]
+        )
+
+        texto_div = soup.find("div", class_="texto")
+        if texto_div:
+            paragraphs = texto_div.find_all("p")
+            contenido = "\n\n".join(
+                p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True)
+            )
+            contenido_crudo = str(texto_div)
+        else:
+            contenido = ""
+            contenido_crudo = ""
+
+        return RawArticle(
+            url=url,
+            titulo=titulo,
+            contenido=contenido,
+            contenido_crudo=contenido_crudo,
+            fecha=fecha,
+            fuente=self.fuente,
+        )
+
+    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        # Página inicial
+        html = self._get(BASE_URL)
+        urls_iniciales = self._links_pagina_inicial(html)
+        ids_vistos = [i for u in urls_iniciales if (i := self._id_desde_url(u))]
+
+        stop = False
+        for url in urls_iniciales:
+            if repo is not None and repo.existe(url):
+                continue
+            art_html = self._get(url)
+            articulo = self._parsear_articulo(url, art_html)
+            if articulo is None:
+                continue
+            if articulo.fecha < self.fecha_limite:
+                stop = True
+                break
+            yield articulo
+
+        if stop:
+            return
+
+        # Loop AJAX
+        while True:
+            time.sleep(self.delay_pagina)
+            resp = self._session.post(
+                AJAX_URL,
+                json=self._construir_payload(ids_vistos),
+                headers={**self._session.headers, **_AJAX_HEADERS},
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+            nuevas_urls = self._links_pagina_inicial(data.get("nota", ""))
+            nuevos_ids = [int(i) for i in data.get("contenidos", [])]
+
+            if not nuevas_urls:
+                break
+
+            ids_vistos = nuevos_ids
+
+            for url in nuevas_urls:
+                if repo is not None and repo.existe(url):
+                    continue
+                art_html = self._get(url)
+                articulo = self._parsear_articulo(url, art_html)
+                if articulo is None:
+                    continue
+                if articulo.fecha < self.fecha_limite:
+                    return
+                yield articulo
