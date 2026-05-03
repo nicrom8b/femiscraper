@@ -3,5 +3,6 @@ from femiscraper.scrapers.eltribuno import ElTribunoScraper
 from femiscraper.scrapers.jujuyalmomento import JujuyAlMomentoScraper
 from femiscraper.scrapers.pregon import PregonScraper
 from femiscraper.scrapers.somosjujuy import SomosJujuyScraper
+from femiscraper.scrapers.todojujuy import TodoJujuyScraper
 
-__all__ = ["ElSubmarinoScraper", "ElTribunoScraper", "JujuyAlMomentoScraper", "PregonScraper", "SomosJujuyScraper"]
+__all__ = ["ElSubmarinoScraper", "ElTribunoScraper", "JujuyAlMomentoScraper", "PregonScraper", "SomosJujuyScraper", "TodoJujuyScraper"]
