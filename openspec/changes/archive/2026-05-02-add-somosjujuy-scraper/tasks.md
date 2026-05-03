@@ -120,4 +120,4 @@
   "
   ```
 - [x] 6.2 Verificar que el scraper está exportado o accesible desde `femiscraper/scrapers/__init__.py` (agregar import si el runner lo requiere)
-- [ ] 6.3 Commitear: `femiscraper/scrapers/somosjujuy.py`, `tests/scrapers/test_somosjujuy.py`, `tests/fixtures/html/somosjujuy/articulo.html`
+- [x] 6.3 Commitear: `femiscraper/scrapers/somosjujuy.py`, `tests/scrapers/test_somosjujuy.py`, `tests/fixtures/html/somosjujuy/articulo.html`
