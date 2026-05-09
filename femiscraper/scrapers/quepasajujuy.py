@@ -1,14 +1,11 @@
 import time
 from datetime import date
-from typing import TYPE_CHECKING, Iterator
+from typing import Iterator
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from femiscraper.scrapers.base import BaseScraper, RawArticle
-
-if TYPE_CHECKING:
-    from femiscraper.storage.repository import NoticiaRepository
 
 BASE_URL = "https://www.quepasajujuy.com.ar"
 LISTADO_URL = f"{BASE_URL}/category/policiales"
@@ -95,19 +92,20 @@ class QuePasaJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
-    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+    def scrape(self) -> Iterator[RawArticle]:
         page = 1
+        seen: set[str] = set()
         while True:
             url_pagina = f"{LISTADO_URL}?page={page}"
             html_listado = self._get(url_pagina)
             urls = self._parse_listado(html_listado)
-            if not urls:
+            new_urls = [u for u in urls if u not in seen]
+            if not new_urls:
                 break
+            seen.update(new_urls)
 
             parar = False
-            for url_art in urls:
-                if repo is not None and repo.existe(url_art):
-                    continue
+            for url_art in new_urls:
                 html_art = self._get(url_art)
                 raw = self._parse_articulo(url_art, html_art)
                 if raw is None:
