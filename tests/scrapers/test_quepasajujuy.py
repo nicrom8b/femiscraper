@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 import responses as responses_lib
+from sqlalchemy import delete
 
 from femiscraper.scrapers.quepasajujuy import BASE_URL, LISTADO_URL, QuePasaJujuyScraper
+from femiscraper.storage.models import Noticia
 from femiscraper.storage.repository import GuardarResult, NoticiaRepository
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "html" / "quepasajujuy"
@@ -71,11 +73,14 @@ def test_integracion_guardar_y_deduplicar(db_session, articulo_html, listado_htm
     )
     responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
 
+    db_session.execute(delete(Noticia).where(Noticia.url == _ARTICLE_URL))
+    db_session.flush()
+
     repo = NoticiaRepository(db_session)
     scraper = QuePasaJujuyScraper(
         fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0
     )
-    articulos = list(scraper.scrape(repo=repo))
+    articulos = list(scraper.scrape())
     assert len(articulos) >= 1
 
     result, noticia = repo.guardar(articulos[0])

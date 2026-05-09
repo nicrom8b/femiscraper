@@ -1,11 +1,13 @@
 from datetime import date
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from bs4 import BeautifulSoup
+from sqlalchemy import delete
 
 from femiscraper.scrapers.eltribuno import ElTribunoScraper
+from femiscraper.storage.models import Noticia
 from femiscraper.storage.repository import GuardarResult, NoticiaRepository
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "html" / "eltribuno"
@@ -16,59 +18,66 @@ def scraper():
     return ElTribunoScraper(fecha_limite=date(2025, 1, 1))
 
 
-# --- 3.2: fecha extraída de URL válida ---
-
 def test_extraer_fecha_url_valida(scraper):
-    url = "https://www.eltribuno.com/jujuy/2025-3-15-0-0-0-titulo-noticia"
+    url = "https://eltribunodejujuy.com/policiales/2025-3-15-0-0-0-titulo-noticia"
     assert scraper._extraer_fecha_url(url) == date(2025, 3, 15)
 
 
-# --- 3.3: URL sin patrón de fecha ---
-
 def test_extraer_fecha_url_invalida(scraper):
-    assert scraper._extraer_fecha_url("https://www.eltribuno.com/jujuy/policiales") is None
-    assert scraper._extraer_fecha_url("https://www.eltribuno.com/categoria/policiales") is None
+    assert scraper._extraer_fecha_url("https://eltribunodejujuy.com/seccion/policiales") is None
+    assert scraper._extraer_fecha_url("https://eltribunodejujuy.com/contacto") is None
 
-
-# --- 3.4: links del listado con fixture ---
 
 def test_links_listado_con_fixture(scraper):
     html = (FIXTURES / "listado.html").read_text(encoding="utf-8")
     soup = BeautifulSoup(html, "html.parser")
     links = scraper._links_listado(soup)
     assert len(links) > 0
-    assert all("eltribuno.com" in url for url in links)
+    assert all("eltribunodejujuy.com" in url for url in links)
 
 
-# --- 3.5: parsear artículo con fixture ---
+def test_links_listado_filtra_dominio_externo(scraper):
+    html = """
+    <html><body>
+      <article class="nota">
+        <a href="/policiales/2026-1-1-0-0-0-noticia-jujuy">Jujuy</a>
+      </article>
+      <article class="nota">
+        <a href="https://www.eltribuno.com/salta/2026-1-1-0-0-0-noticia-salta">Salta</a>
+      </article>
+    </body></html>
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    links = scraper._links_listado(soup)
+    assert len(links) == 1
+    assert "eltribunodejujuy.com" in links[0]
+
 
 def test_parsear_articulo_con_fixture(scraper):
-    url = "https://www.eltribuno.com/policiales/2026-4-18-23-41-0-recuperaron-motocicleta-con-pedido-de-secuestro"
+    url = "https://eltribunodejujuy.com/policiales/2026-4-18-23-41-0-recuperaron-motocicleta-con-pedido-de-secuestro"
     html = (FIXTURES / "articulo.html").read_text(encoding="utf-8")
-    raw = scraper._parsear_articulo(url, html, date(2025, 3, 15))
+    raw = scraper._parsear_articulo(url, html, date(2026, 4, 18))
     assert raw.url == url
     assert raw.titulo
     assert raw.contenido
     assert "<" in raw.contenido_crudo
-    assert raw.fecha == date(2025, 3, 15)
+    assert raw.fecha == date(2026, 4, 18)
     assert raw.fuente == "eltribuno"
 
-
-# --- 3.6: scrape se detiene en fecha límite ---
 
 def test_scrape_detiene_en_fecha_limite():
     scraper = ElTribunoScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
 
     listado_html = """
     <html><body>
-      <article><a href="/policiales/2025-3-15-0-0-0-noticia-reciente">Reciente</a><h2>Reciente</h2></article>
-      <article><a href="/policiales/2024-12-10-0-0-0-noticia-antigua">Antigua</a><h2>Antigua</h2></article>
+      <article class="nota"><a href="/policiales/2025-3-15-0-0-0-noticia-reciente">Reciente</a></article>
+      <article class="nota"><a href="/policiales/2024-12-10-0-0-0-noticia-antigua">Antigua</a></article>
     </body></html>
     """
     articulo_html = """
     <html><body>
-      <h1>Noticia reciente</h1>
-      <article><p>Contenido del artículo.</p></article>
+      <h1 class="articulo__titulo">Noticia reciente</h1>
+      <div class="articulo__cuerpo"><p>Contenido del artículo.</p></div>
     </body></html>
     """
 
@@ -80,32 +89,22 @@ def test_scrape_detiene_en_fecha_limite():
     assert mock_get.call_count == 2  # listado + 1 artículo (el antiguo no llega a GET)
 
 
-# --- 3.7: scrape salta URLs existentes ---
-
-def test_scrape_salta_url_existente():
+def test_scrape_corta_si_pagina_sin_fechas_parseables():
     scraper = ElTribunoScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
 
-    listado_html = """
+    listado_sin_fechas = """
     <html><body>
-      <article><a href="/policiales/2025-3-15-0-0-0-noticia-a">Noticia A</a><h2>A</h2></article>
-      <article><a href="/policiales/2025-4-10-0-0-0-noticia-b">Noticia B</a><h2>B</h2></article>
+      <article class="nota"><a href="/seccion/policiales">No es nota</a></article>
+      <article class="nota"><a href="/contacto">Tampoco</a></article>
     </body></html>
     """
 
-    mock_repo = MagicMock()
-    mock_repo.existe.return_value = True
-
-    empty_html = "<html><body></body></html>"
-    with patch.object(scraper, "_get", side_effect=[listado_html, empty_html]) as mock_get:
-        results = list(scraper.scrape(repo=mock_repo))
+    with patch.object(scraper, "_get", side_effect=[listado_sin_fechas]) as mock_get:
+        results = list(scraper.scrape())
 
     assert results == []
-    # página 1 (artículos existentes, saltados) + página 2 (vacía, corta el loop)
-    # nunca se llama _get para artículos individuales
-    assert mock_get.call_count == 2
+    assert mock_get.call_count == 1
 
-
-# --- 4.1: test de integración con DB real ---
 
 @pytest.mark.integration
 def test_integracion_guardar_articulo(db_session):
@@ -113,13 +112,16 @@ def test_integracion_guardar_articulo(db_session):
 
     repo = NoticiaRepository(session=db_session)
     raw = RawArticle(
-        url="https://www.eltribuno.com/jujuy/policiales/2025-3-15-0-0-0-femicidio-test",
+        url="https://eltribunodejujuy.com/policiales/2025-3-15-0-0-0-femicidio-test",
         titulo="Femicidio en Jujuy",
         contenido="Contenido de prueba.",
-        contenido_crudo="<article><p>Contenido de prueba.</p></article>",
+        contenido_crudo='<div class="articulo__cuerpo"><p>Contenido de prueba.</p></div>',
         fecha=date(2025, 3, 15),
         fuente="eltribuno",
     )
+
+    db_session.execute(delete(Noticia).where(Noticia.url == raw.url))
+    db_session.flush()
 
     result, noticia = repo.guardar(raw)
     assert result == GuardarResult.GUARDADA
