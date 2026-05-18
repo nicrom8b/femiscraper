@@ -16,7 +16,6 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 - `openspec/specs/cli/spec.md` — subcomandos scrape, stats, sample
 - `openspec/specs/dataset-sampling/spec.md` — DatasetSampler, FuenteStats, SampleResult
 - `openspec/references/crashscraper-patterns.md` — patrones HTML documentados
-- `openspec/GUIA-IMPLEMENTACION.md` — secuencia de changes
 
 ## Stack
 
@@ -125,4 +124,3 @@ docker compose run --rm app python -m femiscraper.main --help
 ## Workflow OpenSpec
 
 Cada feature: `/openspec-propose "<feature>"` → revisar → `/openspec-apply-change` → `/openspec-archive-change`.
-Ver `openspec/GUIA-IMPLEMENTACION.md` para la secuencia completa de 13 changes.
