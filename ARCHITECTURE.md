@@ -2,11 +2,11 @@
 
 ## Application Overview
 
-**femiscraper** es un pipeline de scraping + almacenamiento diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos y persistirlos en PostgreSQL para su posterior clasificación, extracción de entidades y consulta vía RAG/MCP.
+**femiscraper** es un pipeline de scraping + almacenamiento diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos, persistirlos en PostgreSQL y exponer un dataset reproducible para etiquetado manual. El corpus alimentará posteriormente clasificación NLP (F3), embeddings vectoriales (F4) y un sistema RAG con interfaz MCP (F5/F6).
 
 No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo) o `docker compose` (validación final). No tiene health endpoints porque no se despliega en ningún cluster de Kubernetes.
 
-**Versión:** 0.1.0  
+**Versión:** 0.1.0
 **Stack:** Python 3.13 · uv · PostgreSQL 16 · SQLAlchemy 2.0 · Alembic · Docker
 
 ---
@@ -37,33 +37,44 @@ No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo)
 ```
 femiscraper/
 ├── femiscraper/
-│   ├── config.py          # Settings via pydantic-settings (FECHA_LIMITE, DB_URL, delays)
+│   ├── main.py            # CLI: subcomandos scrape, stats, sample
+│   ├── config.py          # Settings via pydantic-settings
 │   ├── scrapers/
 │   │   ├── base.py        # BaseScraper (ABC) + RawArticle dataclass
-│   │   ├── eltribuno.py   # ElTribunoScraper — implementado
-│   │   └── __init__.py    # Exports de scrapers disponibles
-│   ├── storage/
-│   │   ├── db.py          # SQLAlchemy engine + SessionLocal + get_session()
-│   │   ├── models.py      # Noticia ORM model (32 columnas)
-│   │   ├── repository.py  # NoticiaRepository + GuardarResult enum
-│   │   └── schemas.py     # Pydantic schemas para JSONB (Victima, Agresor, Lugar)
-│   └── pipeline/          # Futuro: ScraperRunner + clasificación + embeddings
+│   │   ├── runner.py      # ScraperRunner + ScrapeStats (ejecución paralela)
+│   │   ├── eltribuno.py · somosjujuy.py · jujuyalmomento.py
+│   │   ├── elsubmarino.py · pregon.py · todojujuy.py
+│   │   ├── quepasajujuy.py · jujuynoticias.py
+│   │   ├── portaldelnorte.py · jujuyaldia.py
+│   │   └── __init__.py
+│   ├── pipeline/
+│   │   ├── cleaner.py     # clean_text(): normaliza whitespace, quita boilerplate
+│   │   └── normalizer.py  # normalize_date(): parser de fechas multi-formato
+│   ├── dataset/
+│   │   └── sampler.py     # DatasetSampler, FuenteStats, SampleResult
+│   └── storage/
+│       ├── db.py          # SQLAlchemy engine + SessionLocal
+│       ├── models.py      # Noticia ORM model (32 columnas)
+│       ├── repository.py  # NoticiaRepository + GuardarResult enum
+│       └── schemas.py     # Pydantic schemas para JSONB
 ├── alembic/
 │   ├── env.py             # Lee DB_URL desde settings (no alembic.ini)
 │   └── versions/
-│       └── 0001_initial.py  # Schema inicial: tabla noticias + 3 enums + 7 índices
+│       └── 0001_initial.py
 ├── tests/
-│   ├── conftest.py        # Fixtures: db_session (rollback), make_raw_article factory
-│   ├── scrapers/          # Tests unitarios por scraper con fixtures HTML
-│   ├── storage/           # Tests de repositorio contra Postgres real
-│   └── fixtures/html/     # Snapshots HTML por fuente (listado.html, articulo.html)
+│   ├── conftest.py        # Fixtures: db_session (rollback), make_raw_article
+│   ├── scrapers/          # Tests por scraper con fixtures HTML
+│   ├── pipeline/          # Tests de cleaner y normalizer
+│   ├── dataset/           # Tests de DatasetSampler contra Postgres
+│   ├── storage/           # Tests de repositorio contra Postgres
+│   └── fixtures/html/     # Snapshots HTML por fuente
 ├── scripts/
-│   └── validate_sources.py  # Validación standalone de 10 fuentes (sin imports femiscraper)
+│   └── validate_sources.py  # Validación standalone de fuentes
 ├── openspec/
-│   ├── specs/             # scraping.md, storage.md, source-validation/spec.md
-│   ├── references/        # crashscraper-patterns.md (patrones HTML documentados)
-│   ├── changes/           # Changes activos (en implementación)
-│   └── archive/           # Changes completados
+│   ├── specs/             # scraping, storage, cli, dataset-sampling, scraper-runner, pipeline
+│   ├── references/        # crashscraper-patterns.md
+│   ├── changes/           # Changes activos (add-pgvector-schema, add-embedders, ...)
+│   └── archive/           # 16 changes completados
 ├── docker-compose.yml
 ├── Dockerfile
 ├── pyproject.toml
@@ -83,8 +94,8 @@ Estructura de transferencia entre scrapers y storage:
 class RawArticle:
     url: str
     titulo: str
-    contenido: str        # Texto plano extraído de <p>
-    contenido_crudo: str  # HTML del <article>
+    contenido: str        # Texto plano extraído
+    contenido_crudo: str  # HTML original del cuerpo
     fecha: date
     fuente: str           # ID canónico del medio
 ```
@@ -96,31 +107,54 @@ Clase base abstracta en `femiscraper/scrapers/base.py`:
 - **Constructor**: `fecha_limite`, `delay_articulo`, `delay_pagina`, `user_agent`, `timeout`
 - **Abstract property**: `fuente` — ID canónico (e.g. `"eltribuno"`)
 - **Abstract method**: `scrape(repo=None) -> Iterator[RawArticle]` — generator, nunca lista
-- **`_get(url)`**: HTTP GET con retry backoff `[5s, 15s, 45s]` + jitter aleatorio; aplica `delay_articulo` automáticamente
+- **`_get(url)`**: HTTP GET con retry backoff `[5s, 15s, 45s]` + jitter; aplica `delay_articulo` automáticamente
+- Todos los scrapers fijan `session.verify = False` — los medios usan certs auto-firmados o cadena inválida
 
-### Scrapers implementados
+### Scrapers implementados (10/10)
 
-| Scraper | Fuente | Estado | Notas |
+| Scraper | Fuente | Estrategia | Detalles |
 |---|---|---|---|
-| `ElTribunoScraper` | eltribuno | ✓ Completo | SSL deshabilitado (cert auto-firmado); URLs con prefijo `/jujuy` |
-
-### Scrapers pendientes (9)
-
-Somos Jujuy · Jujuy al Momento · El Submarino · Pregón · Todo Jujuy · Portal del Norte · Jujuy Noticias · Qué Pasa Jujuy · Jujuy al Día
+| `ElTribunoScraper` | eltribuno | HTML paginado | Fecha desde URL `/YYYY/MM/DD/`; detecta paginación cíclica |
+| `SomosJujuyScraper` | somosjujuy | HTML paginado | Fecha en JSON-LD |
+| `JujuyAlMomentoScraper` | jujuyalmomento | HTML paginado | Fecha en JSON-LD |
+| `ElSubmarinoScraper` | elsubmarino | HTML paginado, **2 tags** | `femicidio` + `violencia-de-genero`; dedupe entre tags |
+| `PregonScraper` | pregon | AJAX (`CalledConsultasExternas.php`) | Headers `X-Requested-With`; IDs pueden ser negativos |
+| `TodoJujuyScraper` | todojujuy | HTML paginado | Fecha en texto español |
+| `QuePasaJujuyScraper` | quepasajujuy | `?page=N` | Fecha en texto español abreviado |
+| `JujuyNoticiasScraper` | jujuynoticias | **WP REST API** | `/wp-json/wp/v2/posts?search=policial` |
+| `PortalDelNorteScraper` | portaldelnorte | HTML paginado | Dominio: `portaldelnortejujuy.com.ar`; fecha desde URL |
+| `JujuyAlDiaScraper` | jujuyaldia | **WP REST API** | Categoría policiales id=6; 100 posts/request con contenido embebido |
 
 Patrones HTML documentados en `openspec/references/crashscraper-patterns.md`.
 
-### Comportamiento del scraper
+### Comportamiento canónico del scraper
 
-1. Fetch listado de policiales (paginado)
-2. Extraer URLs de artículos con `_links_listado(soup)`
+1. Fetch listado de policiales (paginado o vía API)
+2. Extraer URLs y fechas de los artículos del listado
 3. Para cada URL:
-   - Extraer fecha del slug (`YYYY-M-D-HH-MM-SS-...`)
    - Si `fecha < fecha_limite` → `return` (detiene paginación)
    - Si `repo.existe(url)` → `continue` (dedup antes del GET)
-   - Fetch HTML del artículo
+   - Fetch HTML del artículo si la estrategia lo requiere
    - `yield _parsear_articulo(url, html, fecha)`
 4. Si página sin artículos → `break`
+
+### ScraperRunner
+
+`femiscraper/scrapers/runner.py` orquesta la ejecución de múltiples scrapers en paralelo:
+
+- `ThreadPoolExecutor` con `max_workers = len(scrapers)` por default
+- Cada scraper corre en su propia sesión SQLAlchemy (factory inyectada)
+- Retorna `list[ScrapeStats]` con `guardadas`, `duplicadas`, `invalidas` por fuente
+- Maneja excepciones por scraper sin abortar los demás
+
+---
+
+## Pipeline Layer
+
+`femiscraper/pipeline/` provee utilidades de normalización usadas por los scrapers:
+
+- **`cleaner.clean_text(html_or_text)`** — extrae texto plano, normaliza whitespace, quita boilerplate de pies de artículo
+- **`normalizer.normalize_date(raw)`** — parser de fechas multi-formato (español, ISO, formatos de WordPress, etc.)
 
 ---
 
@@ -196,17 +230,13 @@ Tabla `noticias` en PostgreSQL 16:
 | `embeddings_ok` | BOOLEAN (default: false) |
 
 **Índices (7)**
-- `idx_fecha` — DATE
-- `idx_clasificacion` — ENUM
-- `idx_fuente` — VARCHAR
-- `idx_departamento` — VARCHAR
-- `idx_victimas_gin` — GIN sobre JSONB `victimas`
-- `idx_agresores_gin` — GIN sobre JSONB `agresores`
-- `idx_embeddings_ok` — BOOLEAN
+- `idx_fecha`, `idx_clasificacion`, `idx_fuente`, `idx_departamento`
+- `idx_victimas_gin` y `idx_agresores_gin` (GIN sobre JSONB)
+- `idx_embeddings_ok`
 
 ### Repository (`NoticiaRepository`)
 
-Métodos implementados agrupados por fase del pipeline:
+Métodos agrupados por fase del pipeline:
 
 | Método | Fase | Descripción |
 |---|---|---|
@@ -216,20 +246,69 @@ Métodos implementados agrupados por fase del pipeline:
 | `actualizar_clasificacion(...)` | F3 | Actualiza clasificación + score |
 | `actualizar_entidades(...)` | F3 | Actualiza victimas/agresores/lugares (JSONB) |
 | `actualizar_contexto_ufem(...)` | F3 | Actualiza contexto UFEM completo |
+| `contar_por_fuente(fuente)` | F3 | Total de artículos almacenados por fuente |
+| `muestrear_fuente(fuente, n, seed)` | F3 | Hasta `n` artículos aleatorios reproducibles por seed |
 | `sin_embedding()` | F4 | Iterator de noticias sin embedding |
 | `marcar_embedding_ok(...)` | F4 | Marca chroma_id + embeddings_ok |
 | `por_fuente(fuente)` | F5/F6 | Filtro por medio |
 | `por_departamento(dep)` | F5/F6 | Filtro por departamento |
 | `por_rango_fechas(desde, hasta)` | F5/F6 | Filtro temporal |
-| `femicidios_confirmados()` | F5/F6 | Solo clasificacion = femicidio |
+| `femicidios_confirmados()` | F5/F6 | Solo clasificacion ∈ {femicidio, tentativa} |
 | `buscar_texto(query)` | F5/F6 | Búsqueda textual simple |
 
 `GuardarResult` enum: `GUARDADA`, `DUPLICADA`, `INVALIDA`
 
 ### Migraciones
 
-Gestionadas con Alembic. `alembic/env.py` lee `DB_URL` desde `femiscraper.config.settings`.  
+Gestionadas con Alembic. `alembic/env.py` lee `DB_URL` desde `femiscraper.config.settings`.
 Nunca usar `Base.metadata.create_all()` — siempre `alembic upgrade head`.
+
+---
+
+## Dataset Layer
+
+`femiscraper/dataset/sampler.py` genera CSV reproducibles para etiquetado manual del gold standard de F3.
+
+### Dataclasses
+
+```python
+@dataclass
+class FuenteStats:
+    fuente: str
+    disponibles: int   # total en BD
+    muestreados: int   # incluidos en el sample
+    todas: bool        # True si muestreados < n_solicitado
+
+@dataclass
+class SampleResult:
+    total: int
+    por_fuente: list[FuenteStats]
+    fuentes_chicas: list[str]  # nombres de fuentes con disponibles < n
+```
+
+### DatasetSampler
+
+- `__init__(repository, n=48, seed=42)` — recibe `NoticiaRepository`, nunca queries SQLAlchemy directas
+- `sample(fuente=None) -> list[Noticia]` — itera todas las fuentes o filtra a una
+- `export_csv(noticias, output) -> SampleResult` — CSV con UTF-8 BOM, columnas `id,fuente,fecha,url,titulo,contenido,etiqueta,notas`, ordenado por fuente y fecha DESC, contenido truncado a 1000 chars
+
+### Estrategia adaptativa
+
+- Si una fuente tiene `count >= n` → toma `n` artículos aleatorios
+- Si `count < n` → toma todos los disponibles y marca la fuente como "chica"
+- Las fuentes chicas son **INFO**, no warning: tomar todo lo disponible es comportamiento esperado, no anomalía
+
+---
+
+## CLI Layer
+
+`femiscraper/main.py` expone 3 subcomandos vía argparse:
+
+| Subcomando | Función | Descripción |
+|---|---|---|
+| `scrape` | `cmd_scrape` | Ejecuta uno (`--fuente <id>`) o todos los scrapers (`--all`) vía `ScraperRunner` |
+| `stats` | `cmd_stats` | Tabla por fuente con total, oldest, newest |
+| `sample` | `cmd_sample` | Invoca `DatasetSampler` y exporta CSV (`--n 48` default, `--seed`, `--output`, `--fuente`) |
 
 ---
 
@@ -253,13 +332,16 @@ Nunca usar `Base.metadata.create_all()` — siempre `alembic upgrade head`.
 |---|---|
 | Generators en `scrape()` | No acumula artículos en memoria; soporta scrapers con cientos de páginas |
 | Constructor injection en scrapers | Testabilidad: `delay=0` en tests, `fecha_limite` inyectable por prueba |
-| Repository pattern | Desacopla lógica de negocio de SQLAlchemy; facilita mock en tests |
+| Repository pattern | Desacopla lógica de negocio de SQLAlchemy; toda fase del pipeline accede a la DB solo vía `NoticiaRepository` |
 | `guardar()` retorna tuple explícita | Evita excepciones silenciosas; el caller decide cómo manejar duplicados |
 | PostgreSQL siempre (no SQLite) | Dev/prod parity; GIN indexes, JSONB y ENUMs nativos de PG |
 | Alembic desde el inicio | Schema evolucionable sin pérdida de datos |
 | Dedup por URL exacta | Un hecho puede generar múltiples artículos; todos se preservan |
 | Nombres de víctimas expuestos | Principio contra-datos (D'Ignazio / Gómez 2023 p.69) |
 | Sección policiales para todos los medios | Criterio unificado; validado por co-directora |
+| `ScraperRunner` con ThreadPoolExecutor | Paraleliza 10 scrapers I/O-bound sin complicaciones de asyncio |
+| `DatasetSampler` default `n=48` | Piso de ~40 ejemplos de la clase minoritaria `tentativa` para fine-tuning de BERT |
+| Fuentes chicas como INFO, no WARNING | Tomar todo cuando hay menos de N es comportamiento esperado, no anomalía |
 
 ---
 

@@ -2,8 +2,8 @@
 
 Sistema de scraping y almacenamiento de noticias sobre femicidios en medios digitales de Jujuy.
 
-**Trabajo Final** — Lic. en Ingeniería Informática, UNJu  
-Alumno: Jorge Justino Riera (LU 5575) · Director: Dr. José Federico Medrano · Co-directora: Dra. Carina Elizabeth Gomez  
+**Trabajo Final** — Lic. en Ingeniería Informática, UNJu
+Alumno: Jorge Justino Riera (LU 5575) · Director: Dr. José Federico Medrano · Co-directora: Dra. Carina Elizabeth Gomez
 Período: abril–julio 2026
 
 ---
@@ -29,28 +29,33 @@ cp .env.example .env
 # 4. Crear schema
 uv run alembic upgrade head
 
-# 5. Validar fuentes (opcional)
-uv run python scripts/validate_sources.py
+# 5. Scraping (un medio o todos)
+uv run python -m femiscraper.main scrape --fuente eltribuno
+uv run python -m femiscraper.main scrape --all
+
+# 6. Ver estadísticas del corpus
+uv run python -m femiscraper.main stats
+
+# 7. Exportar muestra para etiquetado manual
+uv run python -m femiscraper.main sample --output dataset_labels.csv
 ```
+
+## Estado actual
+
+- **F2 (scraping):** 10/10 medios implementados, `ScraperRunner` con ejecución paralela
+- **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
+- **F4–F6:** pendientes (embeddings pgvector + RAG + MCP)
+
+Próximos changes en `openspec/changes/`: `add-pgvector-schema`, `add-embedders`, `add-embedding-pipeline`.
+Changes completados en `openspec/changes/archive/`.
 
 ## Arquitectura y decisiones técnicas
 
-Ver [ARCHITECTURE.md](ARCHITECTURE.md)
+Ver [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Guía de desarrollo
 
-Ver [PROJECT.md](PROJECT.md)
-
-## Implementación progresiva
-
-El proyecto sigue 13 changes definidos en [openspec/GUIA-IMPLEMENTACION.md](openspec/GUIA-IMPLEMENTACION.md).
-
-Changes archivados:
-- `validate-sources` — validación de 10 fuentes con snapshots HTML
-- `add-core-infrastructure` — Noticia model, migrations, repository, config
-- `add-eltribuno-scraper` — ElTribunoScraper completo con tests
-
-Changes pendientes: 9 scrapers restantes + pipeline de clasificación + embeddings + interfaz MCP.
+Ver [CLAUDE.md](CLAUDE.md) — convenciones, comandos y workflow OpenSpec.
 
 ## No eliminar
 
