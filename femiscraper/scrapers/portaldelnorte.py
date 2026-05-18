@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Iterator
@@ -10,17 +11,17 @@ from femiscraper.scrapers.base import BaseScraper, RawArticle
 if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
 
-BASE_URL = "https://portaldelnorte.com"
+BASE_URL = "https://portaldelnortejujuy.com.ar"
 LISTADO_URL = f"{BASE_URL}/category/policiales"
 
-# Tema MVP — contenido del artículo en div.mvp-post-soc-in, fecha en time[datetime]
+_DATE_RE = re.compile(r"/(\d{4})/(\d{2})/(\d{2})/")
 
 
 class PortalDelNorteScraper(BaseScraper):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._session.verify = False  # portaldelnorte.com usa cert auto-firmado
+        self._session.verify = False  # cert auto-firmado
 
     @property
     def fuente(self) -> str:
@@ -29,51 +30,44 @@ class PortalDelNorteScraper(BaseScraper):
     def _url_pagina(self, n: int) -> str:
         return LISTADO_URL if n == 1 else f"{LISTADO_URL}/page/{n}/"
 
-    def _links_listado(self, html: str) -> list[str]:
-        soup = BeautifulSoup(html, "html.parser")
-        _section = f"{BASE_URL}/policiales"
-        seen: set[str] = set()
-        urls = []
-        for story in soup.select("div.mvp-post-add-story"):
-            for a in story.find_all("a", href=True):
-                href = a["href"]
-                if "/author/" in href or "/category/" in href:
-                    continue
-                # Skip section landing pages (both /category/policiales and /policiales/)
-                if href.rstrip("/") in (LISTADO_URL.rstrip("/"), _section):
-                    continue
-                # Only accept same-domain article URLs
-                if href.startswith(BASE_URL) and href not in seen:
-                    seen.add(href)
-                    urls.append(href)
-                    break  # only first article link per story block
-        return urls
-
-    def _parsear_articulo(self, url: str, html: str) -> RawArticle | None:
-        soup = BeautifulSoup(html, "html.parser")
-
-        t = soup.find("time", datetime=True)
-        if not t:
+    def _fecha_desde_url(self, url: str) -> date | None:
+        m = _DATE_RE.search(url)
+        if not m:
             return None
         try:
-            fecha = date.fromisoformat(t["datetime"][:10])
-        except (ValueError, TypeError):
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
             return None
 
+    def _links_listado(self, html: str) -> list[str]:
+        soup = BeautifulSoup(html, "html.parser")
+        seen: set[str] = set()
+        urls = []
+        for art in soup.find_all("article"):
+            a = art.find("a", href=True)
+            if not a:
+                continue
+            href = a["href"]
+            if href.startswith(BASE_URL) and href not in seen:
+                seen.add(href)
+                urls.append(href)
+        return urls
+
+    def _parsear_articulo(self, url: str, html: str, fecha: date) -> RawArticle:
+        soup = BeautifulSoup(html, "html.parser")
         h1 = soup.find("h1")
-        titulo = h1.get_text(strip=True) if h1 else ""
-
-        content_div = soup.select_one("div.mvp-post-soc-in")
-        if content_div is None:
-            return None
-
-        contenido_crudo = str(content_div)
-        contenido = "\n\n".join(
-            p.get_text(strip=True)
-            for p in content_div.find_all("p")
-            if p.get_text(strip=True)
-        )
-
+        titulo = h1.get_text(strip=True) if h1 else url.split("/")[-2]
+        content_div = soup.select_one("div.entry-content")
+        if content_div:
+            contenido = "\n\n".join(
+                p.get_text(strip=True)
+                for p in content_div.find_all("p")
+                if p.get_text(strip=True)
+            )
+            contenido_crudo = str(content_div)
+        else:
+            contenido = ""
+            contenido_crudo = ""
         return RawArticle(
             url=url,
             titulo=titulo,
@@ -102,15 +96,15 @@ class PortalDelNorteScraper(BaseScraper):
 
             parar = False
             for url in urls:
+                fecha = self._fecha_desde_url(url)
+                if fecha is not None and fecha < self.fecha_limite:
+                    parar = True
+                    break
                 if repo is not None and repo.existe(url):
                     continue
                 html = self._get(url)
-                art = self._parsear_articulo(url, html)
-                if art is None:
-                    continue
-                if art.fecha < self.fecha_limite:
-                    parar = True
-                    break
+                fecha_final = fecha or self.fecha_limite
+                art = self._parsear_articulo(url, html, fecha_final)
                 yield art
 
             if parar:
