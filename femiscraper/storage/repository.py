@@ -1,8 +1,9 @@
+import random
 from collections.abc import Iterator
 from datetime import date
 from enum import Enum
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -145,3 +146,22 @@ class NoticiaRepository:
                 )
             )
         )
+
+    # --- dataset ---
+
+    def contar_por_fuente(self, fuente: str) -> int:
+        return self._session.scalar(
+            select(func.count(Noticia.id)).where(Noticia.fuente == fuente)
+        ) or 0
+
+    def muestrear_fuente(self, fuente: str, n: int, seed: int) -> list[Noticia]:
+        ids = list(self._session.scalars(
+            select(Noticia.id).where(Noticia.fuente == fuente)
+        ))
+        if not ids:
+            return []
+        rng = random.Random(seed)
+        selected_ids = rng.sample(ids, min(n, len(ids)))
+        return list(self._session.scalars(
+            select(Noticia).where(Noticia.id.in_(selected_ids))
+        ))
