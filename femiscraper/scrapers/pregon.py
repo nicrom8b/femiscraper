@@ -21,7 +21,9 @@ _AJAX_HEADERS = {
     "X-Requested-With": "XMLHttpRequest",
 }
 
-_RE_ID = re.compile(r"/nota/(\d+)/")
+_RE_ID = re.compile(r"/nota/-?(\d+)/")
+_RE_NOTA = re.compile(r"https://www\.pregon\.com\.ar/nota/-?\d+/\d{4}/\d{1,2}/[^\"'\s<>]+")
+_QUANTITY = 100  # batch grande para minimizar requests y llegar más atrás en histórico
 
 
 class PregonScraper(BaseScraper):
@@ -35,19 +37,30 @@ class PregonScraper(BaseScraper):
         return "pregon"
 
     def _links_pagina_inicial(self, html: str) -> list[str]:
+        # Selector original para la página inicial; en la respuesta AJAX
+        # el wrapper es <article> y este selector queda en 0 — para esa
+        # respuesta se usa _links_desde_html.
         soup = BeautifulSoup(html, "html.parser")
         links = []
         for h4 in soup.find_all("h4", class_="titulo"):
             a = h4.find("a")
             if a and a.get("href"):
                 links.append(a["href"])
-        return list(dict.fromkeys(links))
+        if links:
+            return list(dict.fromkeys(links))
+        return self._links_desde_html(html)
+
+    def _links_desde_html(self, html: str) -> list[str]:
+        # Extracción robusta por regex: dedupica y captura el formato
+        # /nota/<id>/<YYYY>/<MM>/<slug> regardless del wrapper HTML.
+        encontrados = _RE_NOTA.findall(html)
+        return list(dict.fromkeys(encontrados))
 
     def _construir_payload(self, ids_vistos: list[int]) -> dict:
         return {
             "action": "Lastest",
             "ContentsExist": ids_vistos,
-            "quantity": 10,
+            "quantity": _QUANTITY,
             "section": SECTION_ID,
         }
 

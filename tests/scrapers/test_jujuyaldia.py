@@ -6,7 +6,7 @@ import pytest
 import responses as responses_lib
 
 from femiscraper.scrapers.base import DEFAULT_USER_AGENT
-from femiscraper.scrapers.jujuyaldia import BASE_URL, LISTADO_URL, JujuyAlDiaScraper
+from femiscraper.scrapers.jujuyaldia import BASE_URL, JujuyAlDiaScraper, WP_API_URL
 from femiscraper.storage.repository import GuardarResult, NoticiaRepository
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "html" / "jujuyaldia"
@@ -77,17 +77,19 @@ def test_scrape_es_generator():
 
 @pytest.mark.integration
 @responses_lib.activate
-def test_integracion_guardar_y_deduplicar(db_session, listado_html, articulo_html):
-    listado_minimal = f"""
-    <html><body>
-      <article class="l-post small-post">
-        <a href="{_ARTICLE_URL}">Provenía de Jujuy</a>
-      </article>
-    </body></html>
-    """
-    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado_minimal, status=200)
-    responses_lib.add(responses_lib.GET, f"{LISTADO_URL}/page/2/", status=404)
-    responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
+def test_integracion_guardar_y_deduplicar(db_session):
+    api_response = [{
+        "id": 1,
+        "date": "2026-04-19T10:00:00",
+        "link": _ARTICLE_URL,
+        "title": {"rendered": "Provenía de Jujuy: a tiros intentaron asaltar"},
+        "content": {"rendered": "<p>Contenido del artículo de prueba.</p><p>Segundo párrafo.</p>"},
+    }]
+    responses_lib.add(
+        responses_lib.GET, WP_API_URL,
+        json=api_response, status=200,
+        headers={"X-WP-TotalPages": "1"},
+    )
 
     repo = NoticiaRepository(db_session)
     scraper = JujuyAlDiaScraper(

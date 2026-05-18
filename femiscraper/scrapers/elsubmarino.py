@@ -11,7 +11,8 @@ from femiscraper.scrapers.base import BaseScraper, RawArticle
 if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
 
-BASE_URL = "https://elsubmarinojujuy.com.ar/tag/policial/"
+BASE_URL = "https://elsubmarinojujuy.com.ar/tag/{tag}/"
+TAGS = ["femicidio", "violencia-de-genero"]
 
 
 class ElSubmarinoScraper(BaseScraper):
@@ -24,8 +25,9 @@ class ElSubmarinoScraper(BaseScraper):
     def fuente(self) -> str:
         return "elsubmarino"
 
-    def _url_pagina(self, n: int) -> str:
-        return BASE_URL if n == 1 else f"{BASE_URL}page/{n}/"
+    def _url_pagina(self, tag: str, n: int) -> str:
+        base = BASE_URL.format(tag=tag)
+        return base if n == 1 else f"{base}page/{n}/"
 
     def _parsear_fecha_listado(self, article_el) -> date | None:
         tag = article_el.select_one("span.tie-date")
@@ -72,37 +74,42 @@ class ElSubmarinoScraper(BaseScraper):
         )
 
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
-        pagina = 1
-        while True:
-            url_listado = self._url_pagina(pagina)
-            try:
-                response = self._session.get(url_listado, timeout=self.timeout)
-                if response.status_code == 404:
+        seen: set[str] = set()
+        for tag in TAGS:
+            pagina = 1
+            while True:
+                url_listado = self._url_pagina(tag, pagina)
+                try:
+                    response = self._session.get(url_listado, timeout=self.timeout)
+                    if response.status_code == 404:
+                        break
+                    response.raise_for_status()
+                except requests.HTTPError:
                     break
-                response.raise_for_status()
-            except requests.HTTPError:
-                break
 
-            items = self._links_y_fechas_listado(response.text)
-            if not items:
-                break
-
-            stop = False
-            for url, fecha_listado in items:
-                if fecha_listado is not None and fecha_listado < self.fecha_limite:
-                    stop = True
+                items = self._links_y_fechas_listado(response.text)
+                if not items:
                     break
-                if repo is not None and repo.existe(url):
-                    continue
-                art_html = self._get(url)
-                fecha_final = fecha_listado or date.today()
-                if fecha_final < self.fecha_limite:
-                    stop = True
+
+                stop = False
+                for url, fecha_listado in items:
+                    if fecha_listado is not None and fecha_listado < self.fecha_limite:
+                        stop = True
+                        break
+                    if url in seen:
+                        continue
+                    seen.add(url)
+                    if repo is not None and repo.existe(url):
+                        continue
+                    art_html = self._get(url)
+                    fecha_final = fecha_listado or date.today()
+                    if fecha_final < self.fecha_limite:
+                        stop = True
+                        break
+                    yield self._parsear_articulo(url, art_html, fecha_final)
+
+                if stop:
                     break
-                yield self._parsear_articulo(url, art_html, fecha_final)
 
-            if stop:
-                break
-
-            pagina += 1
-            time.sleep(self.delay_pagina)
+                pagina += 1
+                time.sleep(self.delay_pagina)

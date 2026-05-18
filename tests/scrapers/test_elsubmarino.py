@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 import responses as responses_lib
 
-from femiscraper.scrapers.elsubmarino import BASE_URL, ElSubmarinoScraper
+from femiscraper.scrapers.elsubmarino import ElSubmarinoScraper
 from femiscraper.storage.repository import GuardarResult, NoticiaRepository
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "html" / "elsubmarino"
@@ -90,11 +90,11 @@ def test_integracion_guardar_y_deduplicar(db_session, articulo_html):
       </div>
     </body></html>
     """
-    responses_lib.add(responses_lib.GET, BASE_URL, body=listado_minimal, status=200)
-    responses_lib.add(
-        responses_lib.GET, f"{BASE_URL}page/2/", body="<html></html>", status=404
-    )
+    _BASE = "https://elsubmarinojujuy.com.ar/tag/"
+    responses_lib.add(responses_lib.GET, f"{_BASE}femicidio/", body=listado_minimal, status=200)
+    responses_lib.add(responses_lib.GET, f"{_BASE}femicidio/page/2/", body="<html></html>", status=404)
     responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
+    responses_lib.add(responses_lib.GET, f"{_BASE}violencia-de-genero/", body="<html></html>", status=404)
 
     repo = NoticiaRepository(db_session)
     scraper = ElSubmarinoScraper(

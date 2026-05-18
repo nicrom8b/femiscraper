@@ -40,7 +40,7 @@ def test_construir_payload(scraper):
     payload = scraper._construir_payload(ids)
     assert payload["action"] == "Lastest"
     assert payload["ContentsExist"] == ids
-    assert payload["quantity"] == 10
+    assert payload["quantity"] == 100
     assert payload["section"] == 91
 
 

@@ -1,12 +1,15 @@
 import time
 from datetime import date
-from typing import Iterator
+from typing import TYPE_CHECKING, Iterator
 from urllib.parse import urljoin, urlparse
 
 import urllib3
 from bs4 import BeautifulSoup
 
 from femiscraper.scrapers.base import BaseScraper, RawArticle
+
+if TYPE_CHECKING:
+    from femiscraper.storage.repository import NoticiaRepository
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -72,7 +75,8 @@ class ElTribunoScraper(BaseScraper):
             fuente=self.fuente,
         )
 
-    def scrape(self) -> Iterator[RawArticle]:
+    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        processed: set[str] = set()
         for pagina in range(1, MAX_PAGINAS + 1):
             url_listado = BASE_URL if pagina == 1 else f"{BASE_URL}/{pagina}"
             if pagina > 1:
@@ -82,14 +86,19 @@ class ElTribunoScraper(BaseScraper):
             links = self._links_listado(soup)
             if not links:
                 return
+            if all(url in processed for url in links):
+                return  # paginación cíclica — el sitio repite contenido
             tuvo_fecha_valida = False
             for url in links:
+                processed.add(url)
                 fecha = self._extraer_fecha_url(url)
                 if fecha is None:
                     continue
                 tuvo_fecha_valida = True
                 if fecha < self.fecha_limite:
                     return
+                if repo is not None and repo.existe(url):
+                    continue
                 html_art = self._get(url)
                 yield self._parsear_articulo(url, html_art, fecha)
             if not tuvo_fecha_valida:

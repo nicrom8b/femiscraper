@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 
 BASE_URL = "https://www.jujuyaldia.com.ar/"
 LISTADO_URL = f"{BASE_URL}category/policiales"
+WP_API_URL = f"{BASE_URL}wp-json/wp/v2/posts"
+WP_CATEGORIA_POLICIALES = 6
+WP_PER_PAGE = 100
 
 
 class JujuyAlDiaScraper(BaseScraper):
@@ -41,7 +44,7 @@ class JujuyAlDiaScraper(BaseScraper):
         soup = BeautifulSoup(html, "html.parser")
         seen: set[str] = set()
         urls = []
-        for article in soup.select("article.l-post.small-post"):
+        for article in soup.select("article.l-post"):
             for a in article.find_all("a", href=True):
                 href = a["href"]
                 if "/" not in urlparse(href).path:
@@ -84,38 +87,75 @@ class JujuyAlDiaScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _articulo_desde_api(self, post: dict) -> RawArticle | None:
+        url = post.get("link", "")
+        fecha = self._fecha_desde_url(url)
+        if fecha is None:
+            try:
+                fecha = date.fromisoformat(post.get("date", "")[:10])
+            except (ValueError, TypeError):
+                return None
+        html_contenido = post.get("content", {}).get("rendered", "")
+        soup = BeautifulSoup(html_contenido, "html.parser")
+        contenido = "\n\n".join(
+            p.get_text(strip=True)
+            for p in soup.find_all("p")
+            if p.get_text(strip=True)
+        )
+        titulo_html = post.get("title", {}).get("rendered", "")
+        titulo = BeautifulSoup(titulo_html, "html.parser").get_text(strip=True)
+        return RawArticle(
+            url=url,
+            titulo=titulo,
+            contenido=contenido,
+            contenido_crudo=html_contenido,
+            fecha=fecha,
+            fuente=self.fuente,
+        )
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        # WP REST API filtrada por categoría "Policiales" (id=6) y fecha límite.
+        # Mucho más eficiente que paginar el frontend HTML: 1 request = 100 artículos
+        # con contenido incluido, evitando el límite de paginación de la página pública.
         pagina = 1
         while True:
+            params = {
+                "categories": WP_CATEGORIA_POLICIALES,
+                "per_page": WP_PER_PAGE,
+                "page": pagina,
+                "orderby": "date",
+                "order": "desc",
+                "after": f"{self.fecha_limite.isoformat()}T00:00:00",
+                "_fields": "id,date,link,title,content",
+            }
             try:
                 response = self._session.get(
-                    self._url_pagina(pagina), timeout=self.timeout
+                    WP_API_URL, params=params, timeout=self.timeout
                 )
-                if response.status_code == 404:
+                if response.status_code == 400:
+                    # WP devuelve 400 cuando se pide página > total_pages
                     break
                 response.raise_for_status()
             except requests.HTTPError:
                 break
 
-            urls = self._links_listado(response.text)
-            if not urls:
+            posts = response.json()
+            if not posts:
                 break
 
-            parar = False
-            for url in urls:
-                fecha_url = self._fecha_desde_url(url)
-                if fecha_url is not None and fecha_url < self.fecha_limite:
-                    parar = True
-                    break
+            for post in posts:
+                url = post.get("link", "")
                 if repo is not None and repo.existe(url):
                     continue
-                html = self._get(url)
-                art = self._parsear_articulo(url, html)
+                art = self._articulo_desde_api(post)
                 if art is None:
                     continue
+                if art.fecha < self.fecha_limite:
+                    return
                 yield art
 
-            if parar:
+            total_pages = int(response.headers.get("X-WP-TotalPages", "0") or "0")
+            if total_pages and pagina >= total_pages:
                 break
             pagina += 1
             time.sleep(self.delay_pagina)
