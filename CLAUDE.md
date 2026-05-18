@@ -13,7 +13,9 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 
 - `openspec/specs/scraping.md` — contratos, interfaces, requisitos EARS
 - `openspec/specs/storage.md` — modelo Noticia, Repository, Alembic
-- `openspec/references/crashscraper-patterns.md` — patrones HTML ya documentados
+- `openspec/specs/cli/spec.md` — subcomandos scrape, stats, sample
+- `openspec/specs/dataset-sampling/spec.md` — DatasetSampler, FuenteStats, SampleResult
+- `openspec/references/crashscraper-patterns.md` — patrones HTML documentados
 - `openspec/GUIA-IMPLEMENTACION.md` — secuencia de changes
 
 ## Stack
@@ -30,15 +32,25 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 - Los nombres de víctimas **SE EXPONEN** — principio contra-datos (D'Ignazio / Gómez 2023 p.69)
 - `Repository.guardar()` retorna `tuple[GuardarResult, Noticia | None]`
 - Cambios de schema → siempre vía migración Alembic, nunca `create_all()`
+- `DatasetSampler` default `n=48` — justificado por piso de ~40 ejemplos clase `tentativa` para BERT
+- Fuentes con `disponibles < n` se reportan como **INFO** (fuentes chicas), no WARNING — es comportamiento esperado
 
-## Medios con referencia HTML (crashscraper-patterns.md)
+## Scrapers implementados (10/10)
 
-El Tribuno · Somos Jujuy · Jujuy al Momento · El Submarino · Pregón · Todo Jujuy
-⚠️ Verificar que los dominios y estructura HTML siguen siendo los mismos (change validate-sources)
+Todos usan `session.verify = False` — los medios tienen certs SSL auto-firmados o cadena inválida.
 
-## Medios sin referencia (implementar desde cero)
-
-Portal del Norte · Jujuy Noticias · Qué Pasa Jujuy · Jujuy al Día (⚠️ User-Agent browser obligatorio)
+| Fuente | Estrategia | Quirks |
+|---|---|---|
+| `eltribuno` | HTML paginado | Fecha desde URL `/YYYY/MM/DD/` |
+| `somosjujuy` | HTML paginado | Fecha en JSON-LD |
+| `jujuyalmomento` | HTML paginado | Fecha en JSON-LD |
+| `elsubmarino` | HTML paginado | Scraping de **2 tags**: `femicidio` + `violencia-de-genero` |
+| `pregon` | AJAX (`CalledConsultasExternas.php`) | Headers `X-Requested-With` requeridos; IDs pueden ser negativos |
+| `todojujuy` | HTML paginado | Fecha en texto español (`"19 de abril de 2026"`) |
+| `quepasajujuy` | `?page=N` | Fecha en texto español abreviado |
+| `jujuynoticias` | **WP REST API** | `GET /wp-json/wp/v2/posts?search=policial` |
+| `portaldelnorte` | HTML paginado | Dominio: `portaldelnortejujuy.com.ar` (no portaldelnorte.com); fecha desde URL |
+| `jujuyaldia` | **WP REST API** | Categoría policiales id=6; 100 posts/request con contenido embebido |
 
 ## Cómo trabajar con el proyecto
 
@@ -59,12 +71,20 @@ uv run alembic upgrade head      # crea tabla noticias + enums + índices
 ### Desarrollo diario
 
 ```bash
-# Código Python — iterar rápido en el host:
+# Scraping:
 uv run python -m femiscraper.main scrape --fuente somosjujuy
+uv run python -m femiscraper.main scrape --all
+
+# Dataset para etiquetado (~398 artículos, 48 por fuente):
+uv run python -m femiscraper.main sample --output dataset_labels.csv
+
+# Estadísticas del repositorio:
+uv run python -m femiscraper.main stats
 
 # Tests:
 uv run pytest                    # suite completa
 uv run pytest tests/storage/ -v  # solo storage
+uv run pytest tests/dataset/ -v  # solo dataset
 
 # Lint:
 uv run ruff check femiscraper/ tests/
