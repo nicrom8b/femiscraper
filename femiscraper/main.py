@@ -1,6 +1,7 @@
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from sqlalchemy import func, select
 
@@ -77,6 +78,36 @@ def cmd_scrape(args: argparse.Namespace) -> None:
     print(f"{'TOTAL':<20} {totales[0]:>10} {totales[1]:>12} {totales[2]:>10}")
 
 
+def cmd_sample(args: argparse.Namespace) -> None:
+    if args.fuente and args.fuente not in _SCRAPER_FACTORIES:
+        print(
+            f"Fuente desconocida: '{args.fuente}'. "
+            f"Válidas: {', '.join(sorted(_SCRAPER_FACTORIES))}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    from femiscraper.dataset.sampler import DatasetSampler
+    from femiscraper.storage.repository import NoticiaRepository
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        sampler = DatasetSampler(repo, n=args.n, seed=args.seed)
+        noticias = sampler.sample(fuente=args.fuente)
+        output = Path(args.output)
+        result = sampler.export_csv(noticias, output)
+
+    print("Sampling completado")
+    print(f"  Total artículos: {result.total}")
+    print("  Por fuente:")
+    for stats in result.por_fuente:
+        suffix = "  (todas las disponibles)" if stats.todas else ""
+        print(f"    {stats.fuente:<20} {stats.muestreados}{suffix}")
+    if result.fuentes_chicas:
+        print(f"  Fuentes chicas (< {args.n} disponibles): {', '.join(result.fuentes_chicas)}")
+    print(f"  Archivo: {output}")
+
+
 def cmd_stats(args: argparse.Namespace) -> None:
     with SessionLocal() as session:
         rows = session.execute(
@@ -112,6 +143,13 @@ def main() -> None:
     group.add_argument("--fuente", metavar="ID", help="Scraper a ejecutar")
     group.add_argument("--all", action="store_true", help="Ejecutar todos los scrapers")
     p_scrape.set_defaults(func=cmd_scrape)
+
+    p_sample = sub.add_parser("sample", help="Exportar muestra para etiquetado")
+    p_sample.add_argument("--n", type=int, default=48, help="Artículos por fuente (default: %(default)s)")
+    p_sample.add_argument("--output", default="dataset_labels.csv", help="Archivo CSV de salida")
+    p_sample.add_argument("--seed", type=int, default=42, help="Seed para reproducibilidad")
+    p_sample.add_argument("--fuente", default=None, help="Limitar a una sola fuente")
+    p_sample.set_defaults(func=cmd_sample)
 
     p_stats = sub.add_parser("stats", help="Mostrar estadísticas del repositorio")
     p_stats.set_defaults(func=cmd_stats)
