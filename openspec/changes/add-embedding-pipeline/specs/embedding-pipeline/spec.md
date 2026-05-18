@@ -1,0 +1,68 @@
+## ADDED Requirements
+
+### Requirement: EmbeddingPipeline orquesta el embedding de noticias pendientes
+El sistema SHALL implementar `EmbeddingPipeline` en `femiscraper/embeddings/pipeline.py`. La clase SHALL recibir un `Embedder`, un `NoticiaRepository` y un `batch_size: int = 32` por constructor. SHALL exponer `run(include_unclassified: bool = False) -> PipelineStats`.
+
+`PipelineStats` SHALL ser un dataclass con los campos `procesadas: int`, `fallidas: int`, `skipped: int`, `duracion_seg: float`, `modelo: str`.
+
+#### Scenario: Procesa solo noticias pendientes
+- **WHEN** el repository tiene 100 noticias `clasificacion='femicidio'` con `embedding IS NULL`, 30 con `embedding IS NOT NULL`, 50 `irrelevante` sin embedding
+- **AND** se ejecuta `pipeline.run()`
+- **THEN** `stats.procesadas == 100`
+- **AND** las 30 noticias previamente embebidas no se vuelven a procesar
+- **AND** las 50 irrelevantes no se procesan
+
+#### Scenario: include_unclassified agrega sin_clasificar
+- **WHEN** el repository tiene 100 noticias `femicidio` pendientes y 20 `sin_clasificar` pendientes
+- **AND** se ejecuta `pipeline.run(include_unclassified=True)`
+- **THEN** `stats.procesadas == 120`
+
+#### Scenario: Idempotencia
+- **WHEN** se ejecuta `pipeline.run()` por segunda vez sobre una BD sin noticias nuevas
+- **THEN** `stats.procesadas == 0`
+- **AND** ningún UPDATE se ejecuta sobre la tabla `noticias`
+
+#### Scenario: Embedding model y timestamp se persisten
+- **WHEN** se ejecuta `pipeline.run()` con un `embedder` cuyo `name == "intfloat/multilingual-e5-base"`
+- **THEN** cada noticia procesada queda con `embedding_model == "intfloat/multilingual-e5-base"`
+- **AND** `embedding_at` es un timestamp posterior al inicio del run
+
+#### Scenario: Stats.modelo refleja el embedder usado
+- **WHEN** se ejecuta `pipeline.run()` con un `embedder.name == "voyage-3"`
+- **THEN** `stats.modelo == "voyage-3"`
+
+### Requirement: Pipeline procesa en batches del tamaño configurado
+La pipeline SHALL agrupar las noticias pendientes en batches de `batch_size` antes de invocar a `embedder.embed_documents`. Cada batch SHALL persistirse antes de procesar el siguiente.
+
+#### Scenario: Batch size se respeta
+- **WHEN** el repository tiene 65 noticias pendientes y se ejecuta `pipeline.run()` con `batch_size=32`
+- **THEN** `embed_documents` se invoca exactamente 3 veces (32, 32, 1 noticia)
+
+#### Scenario: Batch parcial al final
+- **WHEN** el repository tiene 5 noticias pendientes y `batch_size=32`
+- **THEN** `embed_documents` se invoca una sola vez con los 5 textos
+
+### Requirement: Pipeline maneja fallas individuales sin abortar
+Cuando una invocación a `repo.guardar_embedding(...)` para una noticia particular falla (ej. dim mismatch puntual, vector vacío), la pipeline SHALL incrementar `stats.fallidas`, loguear el error con el `id` de la noticia, y continuar con la siguiente noticia del batch.
+
+Cuando la invocación a `embedder.embed_documents(batch)` falla con una excepción no-recuperable (incluyendo `RateLimitError` después de los reintentos del embedder), la pipeline SHALL contabilizar las noticias del batch actual como fallidas (`stats.fallidas += len(batch_actual)`) y abortar el run, retornando `PipelineStats` con los conteos parciales.
+
+#### Scenario: Falla individual de persistencia no aborta
+- **WHEN** durante el procesamiento, `repo.guardar_embedding` falla para la noticia con `id=42` (dim mismatch) pero éxito para las demás del batch
+- **THEN** `stats.fallidas >= 1`
+- **AND** `stats.procesadas` cuenta solo las exitosas
+- **AND** el run continúa procesando los batches siguientes
+
+#### Scenario: Falla del embedder aborta con stats parcial
+- **WHEN** `embedder.embed_documents` lanza `RateLimitError` en el tercer batch (después de procesar los dos primeros con éxito)
+- **THEN** `pipeline.run()` retorna `PipelineStats` con `procesadas` reflejando los dos primeros batches
+- **AND** el batch fallido se cuenta en `stats.fallidas`
+
+### Requirement: Pipeline valida coherencia de dim antes del primer batch
+Antes de procesar el primer batch, la pipeline SHALL verificar que `embedder.dim == settings.EMBEDDING_DIM`. Si difieren, la pipeline SHALL fallar inmediatamente con `ValueError` cuyo mensaje incluya ambos valores y la sugerencia de generar una migración Alembic para alterar la columna.
+
+#### Scenario: Dim mismatch falla antes de invocar al embedder
+- **WHEN** `settings.EMBEDDING_DIM == 768` y se construye una pipeline con un embedder cuya `dim == 1024`
+- **AND** se llama `pipeline.run()`
+- **THEN** se levanta `ValueError` con mensaje claro sobre el mismatch
+- **AND** `embedder.embed_documents` no se invoca ni una sola vez
