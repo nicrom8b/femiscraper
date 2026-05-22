@@ -2,7 +2,7 @@
 
 ## Application Overview
 
-**femiscraper** es un pipeline de scraping + almacenamiento diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos, persistirlos en PostgreSQL y exponer un dataset reproducible para etiquetado manual. El corpus alimentará posteriormente clasificación NLP (F3), embeddings vectoriales (F4) y un sistema RAG con interfaz MCP (F5/F6).
+**femiscraper** es un pipeline de scraping + almacenamiento + embeddings diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos, persistirlos en PostgreSQL con vectores semánticos y exponer un dataset reproducible para etiquetado manual. El corpus alimentará un sistema RAG con interfaz MCP (F5/F6).
 
 No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo) o `docker compose` (validación final). No tiene health endpoints porque no se despliega en ningún cluster de Kubernetes.
 
@@ -26,6 +26,8 @@ No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo)
 | Logging | loguru | ≥0.7.3 |
 | Fechas | python-dateutil, dateparser | ≥2.9 / ≥1.4 |
 | Driver Postgres | psycopg[binary] | ≥3.3.3 |
+| Vectores | pgvector + pgvector-sqlalchemy | ≥0.3 |
+| Embeddings locales | sentence-transformers | ≥4.1 |
 | Tests | pytest + pytest-postgresql | ≥9.0 / ≥8.0 |
 | Lint | ruff | ≥0.15 |
 | Contenedores | Docker + docker-compose | — |
@@ -37,7 +39,7 @@ No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo)
 ```
 femiscraper/
 ├── femiscraper/
-│   ├── main.py            # CLI: subcomandos scrape, stats, sample
+│   ├── main.py            # CLI: subcomandos scrape, stats, sample, embed
 │   ├── config.py          # Settings via pydantic-settings
 │   ├── scrapers/
 │   │   ├── base.py        # BaseScraper (ABC) + RawArticle dataclass
@@ -52,29 +54,38 @@ femiscraper/
 │   │   └── normalizer.py  # normalize_date(): parser de fechas multi-formato
 │   ├── dataset/
 │   │   └── sampler.py     # DatasetSampler, FuenteStats, SampleResult
+│   ├── embeddings/
+│   │   ├── embedder.py    # Embedder ABC (name, dim, embed_documents, embed_query)
+│   │   ├── local.py       # LocalEmbedder (sentence-transformers, prefijos opcionales)
+│   │   ├── voyage.py      # VoyageEmbedder (VoyageAI API, retry con backoff)
+│   │   ├── openai.py      # OpenAIEmbedder (OpenAI API, dimensiones Matryoshka)
+│   │   └── pipeline.py    # EmbeddingPipeline + PipelineStats
 │   └── storage/
 │       ├── db.py          # SQLAlchemy engine + SessionLocal
-│       ├── models.py      # Noticia ORM model (32 columnas)
+│       ├── models.py      # Noticia ORM model
 │       ├── repository.py  # NoticiaRepository + GuardarResult enum
 │       └── schemas.py     # Pydantic schemas para JSONB
 ├── alembic/
 │   ├── env.py             # Lee DB_URL desde settings (no alembic.ini)
 │   └── versions/
-│       └── 0001_initial.py
+│       ├── 0001_initial.py
+│       ├── 0002_pgvector.py   # columna embedding vector(768) + métodos repo
+│       └── 0003_hnsw_index.py # índice HNSW coseno — aplicar después del primer embed
 ├── tests/
 │   ├── conftest.py        # Fixtures: db_session (rollback), make_raw_article
 │   ├── scrapers/          # Tests por scraper con fixtures HTML
 │   ├── pipeline/          # Tests de cleaner y normalizer
 │   ├── dataset/           # Tests de DatasetSampler contra Postgres
 │   ├── storage/           # Tests de repositorio contra Postgres
+│   ├── embeddings/        # Tests de Embedder ABC, implementaciones y pipeline
+│   ├── test_cli_embed.py  # Tests del subcomando embed
 │   └── fixtures/html/     # Snapshots HTML por fuente
 ├── scripts/
 │   └── validate_sources.py  # Validación standalone de fuentes
 ├── openspec/
-│   ├── specs/             # scraping, storage, cli, dataset-sampling, scraper-runner, pipeline
+│   ├── specs/             # scraping, storage, cli, dataset-sampling, embeddings, ...
 │   ├── references/        # crashscraper-patterns.md
-│   ├── changes/           # Changes activos (add-pgvector-schema, add-embedders, ...)
-│   └── archive/           # 16 changes completados
+│   └── changes/           # Changes activos y archivados
 ├── docker-compose.yml
 ├── Dockerfile
 ├── pyproject.toml
@@ -224,15 +235,16 @@ Tabla `noticias` en PostgreSQL 16:
 `victima_menor`, `victima_adulta_mayor`, `victima_trans`, `victima_migrante`, `victima_pueblo_orig`, `victima_discapacidad` — todos BOOLEAN nullable.
 
 **Embeddings (F4)**
-| Columna | Tipo |
-|---|---|
-| `chroma_id` | VARCHAR(100) (nullable) |
-| `embeddings_ok` | BOOLEAN (default: false) |
+| Columna | Tipo | Notas |
+|---|---|---|
+| `embedding` | `vector(EMBEDDING_DIM)` (nullable) | pgvector; dim configurable vía settings |
+| `embedding_model` | VARCHAR(100) (nullable) | Nombre del modelo usado, e.g. `intfloat/multilingual-e5-base` |
+| `embedding_at` | TIMESTAMPTZ (nullable) | Timestamp de generación del embedding |
 
-**Índices (7)**
+**Índices**
 - `idx_fecha`, `idx_clasificacion`, `idx_fuente`, `idx_departamento`
-- `idx_victimas_gin` y `idx_agresores_gin` (GIN sobre JSONB)
-- `idx_embeddings_ok`
+- `idx_victimas_gin` (GIN sobre JSONB)
+- `idx_noticias_embedding_hnsw` (HNSW, `vector_cosine_ops`, m=16, ef_construction=64) — migración `0003`, aplicar manualmente después del primer batch de embeddings
 
 ### Repository (`NoticiaRepository`)
 
@@ -248,8 +260,9 @@ Métodos agrupados por fase del pipeline:
 | `actualizar_contexto_ufem(...)` | F3 | Actualiza contexto UFEM completo |
 | `contar_por_fuente(fuente)` | F3 | Total de artículos almacenados por fuente |
 | `muestrear_fuente(fuente, n, seed)` | F3 | Hasta `n` artículos aleatorios reproducibles por seed |
-| `sin_embedding()` | F4 | Iterator de noticias sin embedding |
-| `marcar_embedding_ok(...)` | F4 | Marca chroma_id + embeddings_ok |
+| `pendientes_de_embedding(include_unclassified)` | F4 | Iterator de noticias con `embedding IS NULL`; filtra `femicidio`+`tentativa` por default |
+| `guardar_embedding(id, vector, model)` | F4 | Persiste vector, modelo y timestamp; valida dim contra `EMBEDDING_DIM` |
+| `buscar_por_similitud(query_vec, top_k, filtros)` | F4/F5 | ANN con distancia coseno vía índice HNSW |
 | `por_fuente(fuente)` | F5/F6 | Filtro por medio |
 | `por_departamento(dep)` | F5/F6 | Filtro por departamento |
 | `por_rango_fechas(desde, hasta)` | F5/F6 | Filtro temporal |
@@ -300,15 +313,57 @@ class SampleResult:
 
 ---
 
+## Embeddings Layer
+
+`femiscraper/embeddings/` implementa el subsistema de vectores semánticos de F4.
+
+### Embedder ABC
+
+Interfaz uniforme en `embedder.py`:
+- `name: str` — identificador completo del modelo (persistido en `embedding_model`)
+- `dim: int` — dimensión del vector de salida
+- `embed_documents(texts) -> list[list[float]]` — retorna lista vacía para input vacío sin invocar el modelo
+- `embed_query(query) -> list[float]`
+
+### Implementaciones
+
+| Clase | Módulo | Backend | Modelos soportados |
+|---|---|---|---|
+| `LocalEmbedder` | `local.py` | sentence-transformers | `intfloat/multilingual-e5-base` (768), `paraphrase-multilingual-mpnet-base-v2` (768), `sentence_similarity_spanish_es` (768) |
+| `VoyageEmbedder` | `voyage.py` | VoyageAI API | `voyage-3` (1024) |
+| `OpenAIEmbedder` | `openai.py` | OpenAI API | `text-embedding-3-small` (1536) |
+
+`LocalEmbedder` acepta `passage_prefix` y `query_prefix` opcionales (necesarios para `intfloat/multilingual-e5-base`). `VoyageEmbedder` y `OpenAIEmbedder` implementan retry con backoff exponencial `[1s, 4s, 16s]`.
+
+### EmbeddingPipeline
+
+`pipeline.py` orquesta la generación de embeddings en batch:
+
+```python
+pipeline = EmbeddingPipeline(embedder, repo, batch_size=32)
+stats = pipeline.run(include_unclassified=False)
+# → PipelineStats(procesadas, fallidas, skipped, duracion_seg, modelo)
+```
+
+- Valida `embedder.dim == settings.EMBEDDING_DIM` antes del primer batch — falla rápido si hay mismatch
+- Usa savepoints (`begin_nested`) para fallas individuales de persistencia sin abortar el run
+- Fallas del embedder (rate limit, timeout) abortan el run con stats parciales
+- Idempotente: `pendientes_de_embedding()` filtra `WHERE embedding IS NULL`
+
+---
+
 ## CLI Layer
 
-`femiscraper/main.py` expone 3 subcomandos vía argparse:
+`femiscraper/main.py` expone 4 subcomandos vía argparse:
 
 | Subcomando | Función | Descripción |
 |---|---|---|
 | `scrape` | `cmd_scrape` | Ejecuta uno (`--fuente <id>`) o todos los scrapers (`--all`) vía `ScraperRunner` |
 | `stats` | `cmd_stats` | Tabla por fuente con total, oldest, newest |
 | `sample` | `cmd_sample` | Invoca `DatasetSampler` y exporta CSV (`--n 48` default, `--seed`, `--output`, `--fuente`) |
+| `embed` | `cmd_embed` | Genera embeddings con `--model`, `--batch-size` (32), `--include-unclassified`, `--dry-run` |
+
+El subcomando `embed` selecciona el embedder via `--model` (o `settings.EMBEDDING_MODEL`). Modelos no reconocidos terminan con código no-cero listando los soportados. `--dry-run` imprime el conteo de pendientes sin llamar al embedder.
 
 ---
 
@@ -320,9 +375,13 @@ class SampleResult:
 |---|---|---|---|
 | `DB_URL` | str | — | URL de conexión PostgreSQL (requerida) |
 | `FECHA_LIMITE` | date | `2025-01-01` | Corte temporal para scraping |
-| `LOG_LEVEL` | str | `INFO` | Nivel de logging (loguru) |
+| `LOG_LEVEL` | str | `INFO` | Nivel de logging |
 | `DELAY_ARTICULO` | float | `2.0` | Segundos entre artículos |
 | `DELAY_PAGINA` | float | `3.0` | Segundos entre páginas del listado |
+| `EMBEDDING_MODEL` | str | `intfloat/multilingual-e5-base` | Modelo default para `embed` |
+| `EMBEDDING_DIM` | int | `768` | Dimensión del vector; debe coincidir con la migración Alembic |
+| `VOYAGE_API_KEY` | SecretStr | None | API key de VoyageAI (opcional) |
+| `OPENAI_API_KEY` | SecretStr | None | API key de OpenAI (opcional) |
 
 ---
 
@@ -342,6 +401,13 @@ class SampleResult:
 | `ScraperRunner` con ThreadPoolExecutor | Paraleliza 10 scrapers I/O-bound sin complicaciones de asyncio |
 | `DatasetSampler` default `n=48` | Piso de ~40 ejemplos de la clase minoritaria `tentativa` para fine-tuning de BERT |
 | Fuentes chicas como INFO, no WARNING | Tomar todo cuando hay menos de N es comportamiento esperado, no anomalía |
+| pgvector en vez de Chroma | Dev/prod parity; mismo Postgres que ya existe; no añade otro proceso |
+| `EMBEDDING_DIM` en settings, no hardcodeado | Cambiar de modelo implica cambiar la constante + generar migración Alembic ALTER COLUMN |
+| Validación de dim al inicio de `run()` | Falla antes del primer batch para no gastar llamadas a la API si hay mismatch |
+| HNSW como migración separada (`0003`) | Se construye más rápido sobre datos existentes — aplicar manualmente después del primer embed real |
+| Savepoints para fallas individuales | Un vector inválido no aborta la sesión SQLAlchemy ni el resto del batch |
+| Pipeline idempotente por `WHERE embedding IS NULL` | Re-correr el comando solo procesa lo que falta; no necesita tabla de progreso |
+| `embed_documents([])` retorna `[]` sin invocar modelo | Evita round-trips de red/GPU por batches vacíos al final del iterator |
 
 ---
 
@@ -350,6 +416,8 @@ class SampleResult:
 | Sistema externo | Propósito | Autenticación |
 |---|---|---|
 | 10 medios digitales de Jujuy | Fuentes de scraping | Ninguna (acceso público) |
-| PostgreSQL 16 | Persistencia | DB_URL con usuario/contraseña |
+| PostgreSQL 16 + pgvector | Persistencia y búsqueda vectorial | DB_URL con usuario/contraseña |
+| VoyageAI API | Embeddings remotos (opcional) | `VOYAGE_API_KEY` |
+| OpenAI API | Embeddings remotos (opcional) | `OPENAI_API_KEY` |
 
-No hay APIs de terceros, queues, ni servicios cloud en la fase F2.
+VoyageAI y OpenAI son opcionales — el pipeline funciona completamente con modelos locales vía sentence-transformers.

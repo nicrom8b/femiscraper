@@ -38,15 +38,20 @@ uv run python -m femiscraper.main stats
 
 # 7. Exportar muestra para etiquetado manual
 uv run python -m femiscraper.main sample --output dataset_labels.csv
+
+# 8. Generar embeddings (requiere modelo local o API key)
+uv run python -m femiscraper.main embed --dry-run          # contar pendientes
+uv run python -m femiscraper.main embed                    # usar EMBEDDING_MODEL de .env
+uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 ```
 
 ## Estado actual
 
 - **F2 (scraping):** 10/10 medios implementados, `ScraperRunner` con ejecución paralela
 - **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
-- **F4–F6:** pendientes (embeddings pgvector + RAG + MCP)
+- **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
+- **F5/F6 (RAG + MCP):** pendientes
 
-Próximos changes en `openspec/changes/`: `add-pgvector-schema`, `add-embedders`, `add-embedding-pipeline`.
 Changes completados en `openspec/changes/archive/`.
 
 ## Arquitectura y decisiones técnicas
