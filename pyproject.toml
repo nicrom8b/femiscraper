@@ -16,11 +16,19 @@ dependencies = [
     "python-dateutil>=2.9.0.post0",
     "requests>=2.33.1",
     "sqlalchemy>=2.0.49",
+    "sentence-transformers>=5.5.1",
+]
+
+[project.optional-dependencies]
+eval = [
+    "openai>=2.38.0",
+    "voyageai>=0.3.7",
 ]
 
 [tool.pytest.ini_options]
 markers = [
     "integration: tests que requieren Postgres real (docker compose up -d postgres)",
+    "slow: tests lentos que descargan modelos reales (excluir con -m 'not slow')",
 ]
 
 [dependency-groups]

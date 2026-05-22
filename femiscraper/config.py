@@ -1,5 +1,6 @@
 from datetime import date
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,8 @@ class Settings(BaseSettings):
     DELAY_PAGINA: float = 3.0
     EMBEDDING_MODEL: str = "intfloat/multilingual-e5-base"
     EMBEDDING_DIM: int = 768
+    VOYAGE_API_KEY: SecretStr | None = None
+    OPENAI_API_KEY: SecretStr | None = None
 
     model_config = SettingsConfigDict(env_file=".env")
 
