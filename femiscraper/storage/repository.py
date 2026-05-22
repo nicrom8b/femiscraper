@@ -1,12 +1,13 @@
 import random
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime, timezone
 from enum import Enum
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from femiscraper.config import settings
 from femiscraper.storage.models import Noticia
 from femiscraper.storage.schemas import Agresor, Lugar, Victima
 
@@ -40,7 +41,6 @@ class NoticiaRepository:
             contenido_crudo=getattr(articulo, "contenido_crudo", None),
             fecha=articulo.fecha,
             clasificacion="sin_clasificar",
-            embeddings_ok=False,
         )
         try:
             self._session.add(noticia)
@@ -92,20 +92,54 @@ class NoticiaRepository:
 
     # --- F4: embeddings ---
 
-    def sin_embedding(self) -> Iterator[Noticia]:
+    def pendientes_de_embedding(self, include_unclassified: bool = False) -> Iterator[Noticia]:
+        clasificaciones = ["femicidio", "tentativa"]
+        if include_unclassified:
+            clasificaciones.append("sin_clasificar")
         yield from self._session.scalars(
-            select(Noticia).where(
-                Noticia.embeddings_ok == False,  # noqa: E712
-                Noticia.clasificacion != "irrelevante",
+            select(Noticia)
+            .where(
+                Noticia.embedding.is_(None),
+                Noticia.clasificacion.in_(clasificaciones),
             )
+            .order_by(Noticia.fecha.desc())
         )
 
-    def marcar_embedding_ok(self, id: int, chroma_id: str) -> None:
+    def guardar_embedding(self, id: int, vector: list[float], model: str) -> None:
+        if len(vector) != settings.EMBEDDING_DIM:
+            raise ValueError(
+                f"Vector dim mismatch: esperado {settings.EMBEDDING_DIM}, recibido {len(vector)}"
+            )
         noticia = self._session.get(Noticia, id)
         if noticia:
-            noticia.chroma_id = chroma_id
-            noticia.embeddings_ok = True
+            noticia.embedding = vector
+            noticia.embedding_model = model
+            noticia.embedding_at = datetime.now(timezone.utc)
             self._session.flush()
+
+    def buscar_por_similitud(
+        self,
+        query_vec: list[float],
+        top_k: int = 5,
+        filtros: dict | None = None,
+    ) -> list[tuple[Noticia, float]]:
+        stmt = (
+            select(Noticia, Noticia.embedding.cosine_distance(query_vec).label("distancia"))
+            .where(Noticia.embedding.is_not(None))
+            .order_by(text("distancia ASC"))
+            .limit(top_k)
+        )
+        if filtros:
+            if "clasificacion" in filtros:
+                stmt = stmt.where(Noticia.clasificacion == filtros["clasificacion"])
+            if "fuente" in filtros:
+                stmt = stmt.where(Noticia.fuente == filtros["fuente"])
+            if "fecha_desde" in filtros:
+                stmt = stmt.where(Noticia.fecha >= filtros["fecha_desde"])
+            if "fecha_hasta" in filtros:
+                stmt = stmt.where(Noticia.fecha <= filtros["fecha_hasta"])
+        rows = self._session.execute(stmt).all()
+        return [(noticia, float(distancia)) for noticia, distancia in rows]
 
     # --- F5/F6: consultas RAG y MCP ---
 

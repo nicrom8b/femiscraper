@@ -1,3 +1,4 @@
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -13,6 +14,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase
+
+from femiscraper.config import settings
 
 
 class Base(DeclarativeBase):
@@ -96,8 +99,9 @@ class Noticia(Base):
     victima_discapacidad = Column(Boolean, nullable=True)
 
     # Embedding (F4)
-    chroma_id = Column(String(100), nullable=True)
-    embeddings_ok = Column(Boolean, nullable=False, default=False)
+    embedding = Column(Vector(settings.EMBEDDING_DIM), nullable=True)
+    embedding_model = Column(String(100), nullable=True)
+    embedding_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index("idx_fecha", "fecha"),

@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     DELAY_ARTICULO: float = 2.0
     DELAY_PAGINA: float = 3.0
+    EMBEDDING_MODEL: str = "intfloat/multilingual-e5-base"
+    EMBEDDING_DIM: int = 768
 
     model_config = SettingsConfigDict(env_file=".env")
 

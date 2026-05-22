@@ -59,8 +59,9 @@ Una fila = un artículo periodístico.
 | `victima_migrante` | BOOLEAN | SÍ | NULL | F3 |
 | `victima_pueblo_orig` | BOOLEAN | SÍ | NULL | F3 |
 | `victima_discapacidad` | BOOLEAN | SÍ | NULL | F3 |
-| `chroma_id` | VARCHAR(100) | SÍ | NULL | F4 |
-| `embeddings_ok` | BOOLEAN | NO | `false` | F4 |
+| `embedding` | vector(768) | SÍ | NULL | F4 |
+| `embedding_model` | VARCHAR(100) | SÍ | NULL | F4 |
+| `embedding_at` | TIMESTAMPTZ | SÍ | NULL | F4 |
 
 ### Enums (tipos Postgres nativos)
 
@@ -126,6 +127,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase
+from pgvector.sqlalchemy import Vector
 
 class Base(DeclarativeBase):
     pass
@@ -187,8 +189,9 @@ class Noticia(Base):
     victima_discapacidad = Column(Boolean, nullable=True)
 
     # Embedding (F4)
-    chroma_id     = Column(String(100), nullable=True)
-    embeddings_ok = Column(Boolean, nullable=False, default=False)
+    embedding       = Column(Vector(768), nullable=True)
+    embedding_model = Column(String(100), nullable=True)
+    embedding_at    = Column(DateTime(timezone=True), nullable=True)
 ```
 
 ---
@@ -220,8 +223,9 @@ class NoticiaRepository:
     def actualizar_contexto_ufem(self, id: int, **campos) -> None: ...
 
     # --- F4: embeddings ---
-    def sin_embedding(self) -> Iterator[Noticia]: ...
-    def marcar_embedding_ok(self, id: int, chroma_id: str) -> None: ...
+    def pendientes_de_embedding(self, include_unclassified: bool = False) -> Iterator[Noticia]: ...
+    def guardar_embedding(self, id: int, vector: list[float], model: str) -> None: ...
+    def buscar_por_similitud(self, query_vec: list[float], top_k: int = 5, filtros: dict | None = None) -> list[tuple[Noticia, float]]: ...
 
     # --- F5/F6: consultas RAG y MCP ---
     def por_fuente(self, fuente: str) -> list[Noticia]: ...
@@ -244,7 +248,8 @@ alembic/
 ├── env.py                  # config de conexión — lee DB_URL de femiscraper.config
 ├── script.py.mako
 └── versions/
-    └── 0001_initial.py     # tabla noticias + enums + índices
+    ├── 0001_initial.py     # tabla noticias + enums + índices
+    └── 0002_pgvector.py    # extensión vector + columnas embedding; drop chroma_id y embeddings_ok
 ```
 
 **Flujo de migraciones:**
@@ -309,7 +314,7 @@ IF la URL ya existe, the system SHALL retornar `(GuardarResult.DUPLICADA, None)`
 
 **REQ-STR-02**
 WHEN se persiste una `Noticia` por primera vez,
-the system SHALL asignar `clasificacion = "sin_clasificar"` y `embeddings_ok = False`.
+the system SHALL asignar `clasificacion = "sin_clasificar"` y `embedding = NULL`.
 
 **REQ-STR-03**
 WHEN el schema de `Noticia` cambia,
@@ -322,9 +327,11 @@ the system SHALL retornar un iterator de noticias con `clasificacion = "sin_clas
 (no una lista — para evitar cargar cientos de miles de registros en memoria).
 
 **REQ-STR-05**
-WHEN `sin_embedding()` es llamado,
-the system SHALL retornar noticias con `embeddings_ok = False`
-AND `clasificacion != "irrelevante"`.
+WHEN `pendientes_de_embedding()` es llamado,
+the system SHALL retornar noticias con `embedding IS NULL`
+AND `clasificacion IN ("femicidio", "tentativa")` por defecto,
+OR también `clasificacion = "sin_clasificar"` si `include_unclassified=True`.
+Las noticias con `clasificacion = "irrelevante"` SHALL NO retornarse en ningún caso.
 
 **REQ-STR-06**
 WHEN `femicidios_confirmados()` es llamado,
@@ -382,6 +389,67 @@ El repository NO SHALL crear ni cerrar sesiones internamente.
 - THEN recibe un `RawArticle` con `url`, `titulo`, `contenido`, `fecha` y `fuente` no nulos
 - AND `fecha >= date(2025, 1, 1)` (no viola `FECHA_LIMITE`)
 
+**REQ-STR-12: Tabla `noticias` expone columnas de embedding (pgvector)**
+La tabla `noticias` SHALL incluir las columnas `embedding vector(768)` (NULLABLE, default NULL), `embedding_model VARCHAR(100)` (NULLABLE, default NULL) y `embedding_at TIMESTAMPTZ` (NULLABLE, default NULL).
+La tabla `noticias` SHALL NO incluir `chroma_id` ni `embeddings_ok`. Estas SHALL ser eliminadas en `0002_pgvector.py` con sus correspondientes `op.drop_column` y restauradas en el `downgrade()`.
+
+- WHEN se aplica `alembic upgrade head` sobre una BD con `0001_initial` aplicada
+- THEN la tabla `noticias` contiene `embedding`, `embedding_model`, `embedding_at`
+- AND NO contiene `chroma_id` ni `embeddings_ok`
+- AND la extensión `vector` está instalada en la BD
+
+- WHEN se aplica `alembic downgrade -1` sobre una BD con `0002_pgvector` aplicada
+- THEN la tabla `noticias` recupera `chroma_id` (VARCHAR(100), nullable) y `embeddings_ok` (BOOLEAN, NOT NULL default false)
+- AND NO contiene `embedding`, `embedding_model`, `embedding_at`
+
+- WHEN se persiste una `Noticia` por primera vez vía `repository.guardar()`
+- THEN `noticia.embedding IS NULL` AND `noticia.embedding_model IS NULL` AND `noticia.embedding_at IS NULL`
+
+**REQ-STR-13: NoticiaRepository expone iterador de noticias pendientes de embedding**
+`NoticiaRepository` SHALL exponer `pendientes_de_embedding(include_unclassified: bool = False) -> Iterator[Noticia]` que rinda noticias con `embedding IS NULL`, filtradas por clasificación: default (`include_unclassified=False`) retorna `clasificacion IN ('femicidio', 'tentativa')`; con `include_unclassified=True` agrega también `clasificacion = 'sin_clasificar'`. Las noticias con `clasificacion = 'irrelevante'` SHALL NO retornarse en ningún caso. El resultado SHALL ordenarse por `fecha DESC`.
+
+- WHEN la BD tiene 100 noticias `femicidio` sin embedding, 50 `irrelevante` sin embedding, 20 `sin_clasificar` sin embedding y se itera `repo.pendientes_de_embedding()`
+- THEN se reciben exactamente 100 noticias y todas tienen `clasificacion='femicidio'`
+
+- WHEN el mismo escenario y se itera `repo.pendientes_de_embedding(include_unclassified=True)`
+- THEN se reciben 120 noticias (100 femicidio + 20 sin_clasificar; las 50 irrelevantes siguen excluidas)
+
+- WHEN la BD tiene 100 noticias `femicidio`, de las cuales 30 ya tienen `embedding IS NOT NULL` y se itera `repo.pendientes_de_embedding()`
+- THEN se reciben exactamente 70 noticias y todas tienen `embedding IS NULL`
+
+- WHEN se itera `repo.pendientes_de_embedding()` sobre una BD con noticias de varias fechas
+- THEN las noticias se entregan en orden `fecha DESC` (más reciente primero)
+
+**REQ-STR-14: NoticiaRepository persiste embedding con auditoría**
+`NoticiaRepository` SHALL exponer `guardar_embedding(id: int, vector: list[float], model: str) -> None` que actualice los campos `embedding`, `embedding_model` y `embedding_at` en una sola transacción. Si la longitud del vector difiere de `settings.EMBEDDING_DIM`, SHALL fallar con error claro sin modificar la fila.
+
+- WHEN se llama `repo.guardar_embedding(noticia.id, [0.1, 0.2, ...], "intfloat/multilingual-e5-base")`
+- THEN la fila queda con `embedding` igual al vector pasado, `embedding_model = "intfloat/multilingual-e5-base"` y `embedding_at` posterior al inicio de la llamada
+
+- WHEN una noticia ya tiene embedding con `modelo_A` y se llama `repo.guardar_embedding(noticia.id, nuevo_vector, "modelo_B")`
+- THEN la fila queda con `embedding=nuevo_vector`, `embedding_model="modelo_B"`, `embedding_at` actualizado
+
+- WHEN se llama `repo.guardar_embedding(id, vector, model)` con longitud de vector distinta a `settings.EMBEDDING_DIM`
+- THEN la operación falla con error claro indicando el mismatch de dimensiones AND la fila no se modifica
+
+**REQ-STR-15: NoticiaRepository busca por similitud coseno con filtros opcionales**
+`NoticiaRepository` SHALL exponer `buscar_por_similitud(query_vec: list[float], top_k: int = 5, filtros: dict | None = None) -> list[tuple[Noticia, float]]` que retorne los top-k vecinos por distancia coseno ascendente, con filtros opcionales aplicados como condiciones AND. Claves soportadas en `filtros`: `clasificacion: str`, `fuente: str`, `fecha_desde: date`, `fecha_hasta: date`. Noticias con `embedding IS NULL` SHALL ser excluidas.
+
+- WHEN la BD tiene 100 noticias con embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=5)`
+- THEN se retornan exactamente 5 tuplas `(Noticia, distancia)` con distancias en orden ascendente
+
+- WHEN se llama `repo.buscar_por_similitud(query_vec, top_k=5, filtros={"clasificacion": "femicidio"})`
+- THEN todas las noticias retornadas tienen `clasificacion='femicidio'`
+
+- WHEN se llama `repo.buscar_por_similitud(query_vec, top_k=10, filtros={"fecha_desde": date(2025,6,1), "fecha_hasta": date(2025,12,31)})`
+- THEN todas las noticias retornadas tienen `fecha` dentro del rango cerrado `[2025-06-01, 2025-12-31]`
+
+- WHEN la BD tiene 30 noticias con embedding y 70 sin embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=50)`
+- THEN se retornan a lo sumo 30 tuplas y ninguna corresponde a una noticia con `embedding IS NULL`
+
+- WHEN la BD tiene 10 noticias con embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=50)`
+- THEN se retornan exactamente 10 tuplas (no levanta excepción)
+
 ---
 
 ## Scenarios de validación
@@ -391,7 +459,7 @@ GIVEN un `RawArticle` válido con URL única
 WHEN se llama `guardar(articulo)`
 THEN retorna `(GuardarResult.GUARDADA, noticia)`
 AND `noticia.clasificacion == "sin_clasificar"`
-AND `noticia.embeddings_ok == False`.
+AND `noticia.embedding IS NULL`.
 
 **SCENARIO-02: Idempotencia (duplicado)**
 GIVEN una URL ya persistida
@@ -406,7 +474,7 @@ THEN recibe exactamente 150 registros.
 
 **SCENARIO-04: Pipeline incremental F4**
 GIVEN 100 noticias clasificadas como femicidio/tentativa, 30 como irrelevante
-WHEN F4 llama `sin_embedding()`
+WHEN F4 llama `pendientes_de_embedding()`
 THEN recibe exactamente 100 registros (irrelevantes excluidas).
 
 **SCENARIO-05: Migración Alembic**
@@ -425,5 +493,5 @@ THEN levanta `ValidationError` de Pydantic antes de tocar la DB.
 
 - SQLite (fue descartado — usamos Postgres también en dev)
 - Backups automatizados (se resuelven por infra, post-TF)
-- ChromaDB — la base vectorial es externa; esta spec solo registra `chroma_id` como referencia
+- ChromaDB — descartado; el almacenamiento vectorial se realiza directamente en Postgres con pgvector
 - Replicación / alta disponibilidad

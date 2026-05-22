@@ -25,7 +25,6 @@ def _make_noticia(**kwargs) -> Noticia:
         "titulo": "Titulo",
         "contenido": "Contenido.",
         "clasificacion": "sin_clasificar",
-        "embeddings_ok": False,
     }
     defaults.update(kwargs)
     return Noticia(**defaults)

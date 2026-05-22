@@ -19,8 +19,10 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 
 ## Stack
 
-- Python 3.13 · uv · Docker · PostgreSQL 16 · Alembic · pytest · OpenSpec
+- Python 3.13 · uv · Docker · PostgreSQL 16 + pgvector · Alembic · pytest · OpenSpec
 - No usamos SQLite (ni en dev) — Postgres siempre, para dev/prod parity
+- Imagen Docker: `pgvector/pgvector:pg16` (no `postgres:16-alpine` — necesita la extensión `vector`)
+- Verificar extensión: `docker exec femiscraper-postgres-1 psql -U femiscraper -d femiscraper -c "CREATE EXTENSION IF NOT EXISTS vector;"`
 
 ## Decisiones clave
 
