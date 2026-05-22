@@ -15,8 +15,15 @@ def engine():
 
 @pytest.fixture
 def db_session(engine):
-    """Postgres real; rollback limpia los cambios de cada test."""
+    """Postgres real; rollback limpia los cambios de cada test.
+
+    Disable HNSW index scans per session so tests work correctly with
+    uncommitted rows even when migration 0003_hnsw_index is applied.
+    """
+    from sqlalchemy import text
+
     with Session(engine, expire_on_commit=False) as session:
+        session.execute(text("SET LOCAL enable_indexscan = off"))
         yield session
         session.rollback()
 
