@@ -114,6 +114,7 @@ class Lugar(BaseModel):
 | `idx_fuente` | `fuente` | consultas por medio |
 | `idx_departamento` | `departamento` | consultas geográficas |
 | `idx_victimas_gin` | `victimas` USING GIN | búsqueda en JSONB (F5/F6) |
+| `idx_noticias_embedding_hnsw` | `embedding` USING HNSW (`vector_cosine_ops`) | búsqueda ANN por similitud coseno (F4/F5) |
 
 ---
 
@@ -249,7 +250,8 @@ alembic/
 ├── script.py.mako
 └── versions/
     ├── 0001_initial.py     # tabla noticias + enums + índices
-    └── 0002_pgvector.py    # extensión vector + columnas embedding; drop chroma_id y embeddings_ok
+    ├── 0002_pgvector.py    # extensión vector + columnas embedding; drop chroma_id y embeddings_ok
+    └── 0003_hnsw_index.py  # índice HNSW sobre embedding con vector_cosine_ops
 ```
 
 **Flujo de migraciones:**
@@ -449,6 +451,26 @@ La tabla `noticias` SHALL NO incluir `chroma_id` ni `embeddings_ok`. Estas SHALL
 
 - WHEN la BD tiene 10 noticias con embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=50)`
 - THEN se retornan exactamente 10 tuplas (no levanta excepción)
+
+**REQ-STR-16: Índice HNSW sobre la columna embedding**
+El sistema SHALL incluir una migración Alembic `0003_hnsw_index.py` que cree el índice `idx_noticias_embedding_hnsw` con:
+- Algoritmo: HNSW.
+- Operador: `vector_cosine_ops` (distancia coseno).
+- Parámetros: `m = 16`, `ef_construction = 64`.
+
+El `downgrade()` SHALL hacer `DROP INDEX` del mismo nombre.
+
+- WHEN se aplica `alembic upgrade head` con la migración `0003_hnsw_index.py` pendiente
+- THEN el índice `idx_noticias_embedding_hnsw` existe sobre la tabla `noticias`
+- AND usa el algoritmo HNSW con el operador `vector_cosine_ops`
+
+- WHEN se aplica `alembic downgrade -1` con `0003_hnsw_index` ya aplicada
+- THEN el índice `idx_noticias_embedding_hnsw` no existe
+- AND la columna `embedding` y los datos en ella permanecen intactos
+
+- WHEN se aplica la migración sobre una tabla `noticias` con 0 vectores
+- THEN el índice se crea sin error (aunque su utilidad sea nula hasta poblar)
+- AND queries posteriores con `buscar_por_similitud` funcionan correctamente
 
 ---
 
