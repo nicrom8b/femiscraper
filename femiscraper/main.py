@@ -2,10 +2,13 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+from typing import Callable
 
 from sqlalchemy import func, select
 
 from femiscraper.config import settings
+from femiscraper.embeddings.embedder import Embedder
+from femiscraper.embeddings.pipeline import EmbeddingPipeline
 from femiscraper.scrapers.elsubmarino import ElSubmarinoScraper
 from femiscraper.scrapers.eltribuno import ElTribunoScraper
 from femiscraper.scrapers.jujuyaldia import JujuyAlDiaScraper
@@ -19,11 +22,42 @@ from femiscraper.scrapers.somosjujuy import SomosJujuyScraper
 from femiscraper.scrapers.todojujuy import TodoJujuyScraper
 from femiscraper.storage.db import SessionLocal
 from femiscraper.storage.models import Noticia
+from femiscraper.storage.repository import NoticiaRepository
 
 logging.basicConfig(
     level=settings.LOG_LEVEL,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+
+_EMBEDDER_FACTORIES: dict[str, Callable[[], Embedder]] = {
+    "intfloat/multilingual-e5-base": lambda: _make_local_embedder(
+        "intfloat/multilingual-e5-base", dim=768, passage_prefix="passage: ", query_prefix="query: "
+    ),
+    "sentence-transformers/paraphrase-multilingual-mpnet-base-v2": lambda: _make_local_embedder(
+        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2", dim=768
+    ),
+    "hiiamsid/sentence_similarity_spanish_es": lambda: _make_local_embedder(
+        "hiiamsid/sentence_similarity_spanish_es", dim=768
+    ),
+    "voyage-3": lambda: _make_voyage_embedder("voyage-3"),
+    "text-embedding-3-small": lambda: _make_openai_embedder("text-embedding-3-small", dim=1536),
+}
+
+
+def _make_local_embedder(model_id: str, dim: int, passage_prefix: str = "", query_prefix: str = "") -> Embedder:
+    from femiscraper.embeddings.local import LocalEmbedder
+    return LocalEmbedder(model_id, dim=dim, passage_prefix=passage_prefix, query_prefix=query_prefix)
+
+
+def _make_voyage_embedder(model: str) -> Embedder:
+    from femiscraper.embeddings.voyage import VoyageEmbedder
+    return VoyageEmbedder(model)
+
+
+def _make_openai_embedder(model: str, dim: int) -> Embedder:
+    from femiscraper.embeddings.openai import OpenAIEmbedder
+    return OpenAIEmbedder(model, dim=dim)
+
 
 _SCRAPER_FACTORIES = {
     "eltribuno": ElTribunoScraper,
@@ -88,7 +122,6 @@ def cmd_sample(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     from femiscraper.dataset.sampler import DatasetSampler
-    from femiscraper.storage.repository import NoticiaRepository
 
     with SessionLocal() as session:
         repo = NoticiaRepository(session)
@@ -106,6 +139,42 @@ def cmd_sample(args: argparse.Namespace) -> None:
     if result.fuentes_chicas:
         print(f"  Fuentes chicas (< {args.n} disponibles): {', '.join(result.fuentes_chicas)}")
     print(f"  Archivo: {output}")
+
+
+def cmd_embed(args: argparse.Namespace) -> None:
+    modelo = args.model or settings.EMBEDDING_MODEL
+
+    if args.dry_run:
+        with SessionLocal() as session:
+            repo = NoticiaRepository(session)
+            pendientes = list(repo.pendientes_de_embedding(include_unclassified=args.include_unclassified))
+            print(f"Noticias pendientes de embedding: {len(pendientes)}")
+        return
+
+    if modelo not in _EMBEDDER_FACTORIES:
+        modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
+        print(
+            f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    embedder = _EMBEDDER_FACTORIES[modelo]()
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        pipeline = EmbeddingPipeline(embedder, repo, batch_size=args.batch_size)
+        try:
+            stats = pipeline.run(include_unclassified=args.include_unclassified)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    print(f"Modelo:     {stats.modelo}")
+    print(f"Procesadas: {stats.procesadas}")
+    print(f"Fallidas:   {stats.fallidas}")
+    print(f"Skipped:    {stats.skipped}")
+    print(f"Duración:   {stats.duracion_seg:.2f}s")
 
 
 def cmd_stats(args: argparse.Namespace) -> None:
@@ -153,6 +222,13 @@ def main() -> None:
 
     p_stats = sub.add_parser("stats", help="Mostrar estadísticas del repositorio")
     p_stats.set_defaults(func=cmd_stats)
+
+    p_embed = sub.add_parser("embed", help="Generar embeddings para noticias pendientes")
+    p_embed.add_argument("--model", default=None, help="Modelo embedder a usar (override de settings)")
+    p_embed.add_argument("--batch-size", type=int, default=32, dest="batch_size", help="Tamaño de batch (default: %(default)s)")
+    p_embed.add_argument("--include-unclassified", action="store_true", dest="include_unclassified", help="Incluir noticias sin_clasificar")
+    p_embed.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no generar embeddings")
+    p_embed.set_defaults(func=cmd_embed)
 
     args = parser.parse_args()
     args.func(args)
