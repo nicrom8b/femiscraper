@@ -1,6 +1,8 @@
 import argparse
+import json
 import logging
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Callable
 
@@ -44,9 +46,9 @@ _EMBEDDER_FACTORIES: dict[str, Callable[[], Embedder]] = {
 }
 
 
-def _make_local_embedder(model_id: str, dim: int, passage_prefix: str = "", query_prefix: str = "") -> Embedder:
+def _make_local_embedder(model_id: str, dim: int, passage_prefix: str = "", query_prefix: str = "", device: str | None = None) -> Embedder:
     from femiscraper.embeddings.local import LocalEmbedder
-    return LocalEmbedder(model_id, dim=dim, passage_prefix=passage_prefix, query_prefix=query_prefix)
+    return LocalEmbedder(model_id, dim=dim, passage_prefix=passage_prefix, query_prefix=query_prefix, device=device)
 
 
 def _make_voyage_embedder(model: str) -> Embedder:
@@ -177,6 +179,94 @@ def cmd_embed(args: argparse.Namespace) -> None:
     print(f"Duración:   {stats.duracion_seg:.2f}s")
 
 
+def _build_retriever(model: str | None, top_k: int, repo):
+    from femiscraper.rag.retriever import Retriever
+
+    modelo = model or settings.EMBEDDING_MODEL
+    if modelo in _EMBEDDER_FACTORIES:
+        embedder = _EMBEDDER_FACTORIES[modelo]()
+    elif Path(modelo).is_dir():
+        embedder = _make_local_embedder(
+            modelo,
+            dim=settings.EMBEDDING_DIM,
+            passage_prefix="passage: ",
+            query_prefix="query: ",
+            device="cpu",
+        )
+    else:
+        modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
+        print(f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}", file=sys.stderr)
+        sys.exit(1)
+    return Retriever(embedder, repo, top_k=top_k)
+
+
+def cmd_search(args: argparse.Namespace) -> None:
+    from femiscraper.rag.filters import RAGFilters
+
+    if not args.query or not args.query.strip():
+        print("ERROR: query no puede estar vacío", file=sys.stderr)
+        sys.exit(1)
+
+    if not (1 <= args.top_k <= 100):
+        print(f"ERROR: --top-k debe estar en [1, 100], recibido: {args.top_k}", file=sys.stderr)
+        sys.exit(1)
+
+    fecha_desde = None
+    fecha_hasta = None
+    if args.fecha_desde:
+        try:
+            fecha_desde = date.fromisoformat(args.fecha_desde)
+        except ValueError:
+            print(f"ERROR: --fecha-desde formato inválido: {args.fecha_desde}", file=sys.stderr)
+            sys.exit(1)
+    if args.fecha_hasta:
+        try:
+            fecha_hasta = date.fromisoformat(args.fecha_hasta)
+        except ValueError:
+            print(f"ERROR: --fecha-hasta formato inválido: {args.fecha_hasta}", file=sys.stderr)
+            sys.exit(1)
+
+    filtros = RAGFilters(
+        clasificacion=args.clasificacion or None,
+        fuente=args.fuente or None,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+    )
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        retriever = _build_retriever(args.model, args.top_k, repo)
+        result = retriever.retrieve(args.query, filtros=filtros)
+
+    if args.output == "json":
+        output = {
+            "query": result.query,
+            "embedder_model": result.embedder_model,
+            "duracion_ms": result.duracion_ms,
+            "docs": [
+                {
+                    "rank": d.rank,
+                    "id": d.noticia.id,
+                    "titulo": d.noticia.titulo,
+                    "fuente": d.noticia.fuente,
+                    "fecha": str(d.noticia.fecha),
+                    "url": d.noticia.url,
+                    "distancia": d.distancia,
+                    "contenido": d.noticia.contenido,
+                }
+                for d in result.docs
+            ],
+        }
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+    else:
+        if not result.docs:
+            print("Sin resultados.")
+            return
+        for d in result.docs:
+            print(f"[{d.rank}] {d.noticia.titulo} ({d.noticia.fuente}) dist={d.distancia:.4f}")
+            print(f"    {d.noticia.url}")
+
+
 def cmd_stats(args: argparse.Namespace) -> None:
     with SessionLocal() as session:
         rows = session.execute(
@@ -229,6 +319,17 @@ def main() -> None:
     p_embed.add_argument("--include-unclassified", action="store_true", dest="include_unclassified", help="Incluir noticias sin_clasificar")
     p_embed.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no generar embeddings")
     p_embed.set_defaults(func=cmd_embed)
+
+    p_search = sub.add_parser("search", help="Buscar noticias por similitud semántica")
+    p_search.add_argument("query", help="Texto de búsqueda en lenguaje natural")
+    p_search.add_argument("--top-k", type=int, default=5, dest="top_k", help="Máximo de resultados (default: %(default)s)")
+    p_search.add_argument("--fuente", action="append", default=[], help="Filtrar por fuente (repetible)")
+    p_search.add_argument("--clasificacion", action="append", default=[], help="Filtrar por clasificación (repetible)")
+    p_search.add_argument("--fecha-desde", default=None, dest="fecha_desde", help="Fecha mínima YYYY-MM-DD")
+    p_search.add_argument("--fecha-hasta", default=None, dest="fecha_hasta", help="Fecha máxima YYYY-MM-DD")
+    p_search.add_argument("--model", default=None, help="Override del modelo embedder")
+    p_search.add_argument("--output", choices=["json", "text"], default="json", help="Formato de salida (default: json)")
+    p_search.set_defaults(func=cmd_search)
 
     args = parser.parse_args()
     args.func(args)
