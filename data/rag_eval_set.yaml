@@ -1,0 +1,113 @@
+# Eval set RAG — 20 queries anotadas con la co-directora
+# 7 tipos: geografica, temporal, vinculo, modalidad, interseccional, estado_judicial, open_ended
+# relevant_ids: [] hasta la sesión de anotación (milestone 17)
+
+- id: q01
+  tipo: geografica
+  query: femicidio en La Quiaca
+  relevant_ids: []
+  notas: Ciudad fronteriza, casos registrados en eltribuno y somosjujuy
+
+- id: q02
+  tipo: geografica
+  query: violencia de género en Palpalá
+  relevant_ids: []
+  notas: Ciudad industrial, zona sur de la capital
+
+- id: q03
+  tipo: geografica
+  query: femicidio en San Pedro de Jujuy
+  relevant_ids: []
+  notas: Segunda ciudad en importancia de la provincia
+
+- id: q04
+  tipo: geografica
+  query: caso femicidio Tilcara Quebrada
+  relevant_ids: []
+  notas: Zona turística, cobertura en medios locales
+
+- id: q05
+  tipo: temporal
+  query: femicidio en enero 2025
+  relevant_ids: []
+
+- id: q06
+  tipo: temporal
+  query: violencia de género durante el verano 2024
+  relevant_ids: []
+  notas: Período diciembre 2023 – marzo 2024
+
+- id: q07
+  tipo: temporal
+  query: tentativa de femicidio primer semestre 2025
+  relevant_ids: []
+
+- id: q08
+  tipo: vinculo
+  query: femicidio cometido por pareja o ex pareja
+  relevant_ids: []
+  notas: Vínculo íntimo, tipo más frecuente en estadísticas
+
+- id: q09
+  tipo: vinculo
+  query: violencia de género por familiar consanguíneo
+  relevant_ids: []
+  notas: Femicidio vinculado, victimario padre o hermano
+
+- id: q10
+  tipo: vinculo
+  query: femicidio por conocido vecino o empleador
+  relevant_ids: []
+
+- id: q11
+  tipo: modalidad
+  query: femicidio con arma blanca o arma de filo
+  relevant_ids: []
+
+- id: q12
+  tipo: modalidad
+  query: tentativa de femicidio con arma de fuego
+  relevant_ids: []
+
+- id: q13
+  tipo: modalidad
+  query: femicidio por estrangulamiento o asfixia
+  relevant_ids: []
+
+- id: q14
+  tipo: interseccional
+  query: femicidio de mujer indígena o comunidad originaria
+  relevant_ids: []
+  notas: Interseccionalidad etnia, relevante en Jujuy por población kolla y omaguaca
+
+- id: q15
+  tipo: interseccional
+  query: violencia de género migrante o extranjera
+  relevant_ids: []
+  notas: Frontera con Bolivia, casos de mujeres bolivianas
+
+- id: q16
+  tipo: interseccional
+  query: femicidio menor de edad víctima adolescente
+  relevant_ids: []
+
+- id: q17
+  tipo: estado_judicial
+  query: femicida condenado sentencia firme
+  relevant_ids: []
+
+- id: q18
+  tipo: estado_judicial
+  query: imputado femicidio detenido preventivamente
+  relevant_ids: []
+
+- id: q19
+  tipo: estado_judicial
+  query: sobreseído o absolución en causa por femicidio
+  relevant_ids: []
+
+- id: q20
+  tipo: open_ended
+  query: mujer asesinada Jujuy 2025
+  relevant_ids: []
+  notas: Query genérica para medir cobertura baseline
