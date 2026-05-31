@@ -131,9 +131,17 @@ class NoticiaRepository:
         )
         if filtros:
             if "clasificacion" in filtros:
-                stmt = stmt.where(Noticia.clasificacion == filtros["clasificacion"])
+                val = filtros["clasificacion"]
+                if isinstance(val, (list, tuple, set, frozenset)):
+                    stmt = stmt.where(Noticia.clasificacion.in_(list(val)))
+                else:
+                    stmt = stmt.where(Noticia.clasificacion == val)
             if "fuente" in filtros:
-                stmt = stmt.where(Noticia.fuente == filtros["fuente"])
+                val = filtros["fuente"]
+                if isinstance(val, (list, tuple, set, frozenset)):
+                    stmt = stmt.where(Noticia.fuente.in_(list(val)))
+                else:
+                    stmt = stmt.where(Noticia.fuente == val)
             if "fecha_desde" in filtros:
                 stmt = stmt.where(Noticia.fecha >= filtros["fecha_desde"])
             if "fecha_hasta" in filtros:

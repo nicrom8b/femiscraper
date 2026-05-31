@@ -346,3 +346,47 @@ def test_buscar_por_similitud_top_k_mayor_que_universo(db_session, make_raw_arti
     result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=100)
 
     assert len(result) <= 100
+
+
+def test_buscar_por_similitud_filtro_clasificacion_lista(db_session, make_raw_article):
+    dim = settings.EMBEDDING_DIM
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-fem", "femicidio", _unit_vec(dim, 50))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-ten", "tentativa", _unit_vec(dim, 51))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-irr", "irrelevante", _unit_vec(dim, 52))
+
+    repo = NoticiaRepository(db_session)
+    result = repo.buscar_por_similitud(
+        _unit_vec(dim, 0), top_k=10, filtros={"clasificacion": ["femicidio", "tentativa"]}
+    )
+
+    assert len(result) >= 2
+    assert all(n.clasificacion in ("femicidio", "tentativa") for n, _ in result)
+
+
+def test_buscar_por_similitud_filtro_fuente_lista(db_session, make_raw_article):
+    dim = settings.EMBEDDING_DIM
+    repo = NoticiaRepository(db_session)
+    _, n1 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-tod", fuente="todojujuy"))
+    if n1:
+        n1.clasificacion = "femicidio"
+        db_session.flush()
+        repo.guardar_embedding(n1.id, _unit_vec(dim, 60), "test-model")
+
+    _, n2 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-pre", fuente="pregon"))
+    if n2:
+        n2.clasificacion = "femicidio"
+        db_session.flush()
+        repo.guardar_embedding(n2.id, _unit_vec(dim, 61), "test-model")
+
+    _, n3 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-otro", fuente="eltribuno"))
+    if n3:
+        n3.clasificacion = "femicidio"
+        db_session.flush()
+        repo.guardar_embedding(n3.id, _unit_vec(dim, 62), "test-model")
+
+    result = repo.buscar_por_similitud(
+        _unit_vec(dim, 0), top_k=10, filtros={"fuente": ["todojujuy", "pregon"]}
+    )
+
+    assert len(result) >= 2
+    assert all(n.fuente in ("todojujuy", "pregon") for n, _ in result)
