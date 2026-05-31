@@ -7,5 +7,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
-/data/
+data/snapshots/
 dataset_labels.csv
+notebooks/cache/

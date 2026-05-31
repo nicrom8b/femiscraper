@@ -17,11 +17,15 @@ dependencies = [
     "requests>=2.33.1",
     "sqlalchemy>=2.0.49",
     "sentence-transformers>=5.5.1",
+    "pyyaml>=6.0.3",
+    "rank-bm25>=0.2.2",
 ]
 
 [project.optional-dependencies]
 eval = [
+    "jupyter>=1.1.1",
     "openai>=2.38.0",
+    "pandas>=3.0.3",
     "voyageai>=0.3.7",
 ]
 
