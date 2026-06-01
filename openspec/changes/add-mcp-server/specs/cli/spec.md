@@ -2,7 +2,7 @@
 
 ### Requirement: Subcomando mcp-serve arranca el server FastMCP
 
-El sistema SHALL agregar un subcomando `mcp-serve` a la CLI `femiscraper` que arranque el app FastMCP definido en `femiscraper.mcp_server.server:app` vía uvicorn. SHALL aceptar los flags:
+El sistema SHALL agregar un subcomando `mcp-serve` a la CLI `femiscraper` que arranque el app ASGI definido en `femiscraper.mcp_server.server:app` vía uvicorn. SHALL aceptar los flags:
 
 - `--host` (default: `settings.MCP_HOST`)
 - `--port` (default: `settings.MCP_PORT`, tipo int)

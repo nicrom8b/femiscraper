@@ -390,3 +390,270 @@ def test_buscar_por_similitud_filtro_fuente_lista(db_session, make_raw_article):
 
     assert len(result) >= 2
     assert all(n.fuente in ("todojujuy", "pregon") for n, _ in result)
+
+
+# ---------------------------------------------------------------------------
+# Tests F6: consultas para MCP
+# ---------------------------------------------------------------------------
+
+def test_obtener_por_id_existente(db_session, make_raw_article):
+    repo = NoticiaRepository(db_session)
+    _, noticia = repo.guardar(make_raw_article(url="https://mcp-test.com/por-id"))
+
+    result = repo.obtener_por_id(noticia.id)
+
+    assert result is not None
+    assert result.id == noticia.id
+    assert result.url == "https://mcp-test.com/por-id"
+
+
+def test_obtener_por_id_inexistente(db_session):
+    repo = NoticiaRepository(db_session)
+
+    assert repo.obtener_por_id(999999) is None
+
+
+def _insert_for_mcp(
+    db_session,
+    make_raw_article,
+    url: str,
+    fuente: str,
+    clasificacion: str,
+    fecha: date,
+    departamento: str | None = None,
+):
+    repo = NoticiaRepository(db_session)
+    _, noticia = repo.guardar(
+        make_raw_article(url=url, fuente=fuente, fecha=fecha)
+    )
+    noticia.clasificacion = clasificacion
+    noticia.departamento = departamento
+    db_session.flush()
+    return noticia
+
+
+def test_agregados_sin_rango(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-1",
+        "mcp_ag_desde_fuera",
+        "femicidio",
+        date(2025, 1, 1),
+        "San Pedro",
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-2",
+        "pregon",
+        "tentativa",
+        date(2025, 2, 1),
+        "San Salvador",
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.agregados()
+
+    assert result["total"] >= 2
+    assert result["por_clasificacion"]["femicidio"] >= 1
+    assert result["por_clasificacion"]["tentativa"] >= 1
+    assert result["por_fuente"]["pregon"] >= 2
+    assert result["por_departamento"]["San Pedro"] >= 1
+
+
+def test_agregados_con_fecha_desde(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-desde-fuera",
+        "pregon",
+        "femicidio",
+        date(2024, 12, 31),
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-desde-dentro",
+        "mcp_ag_desde_dentro",
+        "tentativa",
+        date(2025, 1, 1),
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.agregados(fecha_desde=date(2025, 1, 1))
+
+    assert result["por_fuente"].get("mcp_ag_desde_dentro", 0) == 1
+    assert result["por_fuente"].get("mcp_ag_desde_fuera", 0) == 0
+
+
+def test_agregados_con_rango_completo(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-rango-dentro",
+        "mcp_ag_rango_dentro",
+        "femicidio",
+        date(2025, 6, 1),
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/ag-rango-fuera",
+        "mcp_ag_rango_fuera",
+        "tentativa",
+        date(2026, 1, 1),
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.agregados(
+        fecha_desde=date(2025, 1, 1), fecha_hasta=date(2025, 12, 31)
+    )
+
+    assert result["por_fuente"].get("mcp_ag_rango_dentro", 0) == 1
+    assert result["por_fuente"].get("mcp_ag_rango_fuera", 0) == 0
+
+
+def test_agregados_corpus_vacio(db_session):
+    repo = NoticiaRepository(db_session)
+
+    result = repo.agregados(
+        fecha_desde=date(2030, 1, 1), fecha_hasta=date(2030, 12, 31)
+    )
+
+    assert result == {
+        "total": 0,
+        "por_clasificacion": {},
+        "por_fuente": {},
+        "por_departamento": {},
+    }
+
+
+def test_listar_por_filtros_fuente(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-fuente-1",
+        "pregon",
+        "femicidio",
+        date(2025, 1, 1),
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-fuente-2",
+        "todojujuy",
+        "femicidio",
+        date(2025, 1, 1),
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.listar_por_filtros(fuente="pregon")
+
+    assert result
+    assert all(n.fuente == "pregon" for n in result)
+
+
+def test_listar_por_filtros_combinado(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-combo-ok",
+        "todojujuy",
+        "femicidio",
+        date(2025, 6, 1),
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-combo-fuente",
+        "pregon",
+        "femicidio",
+        date(2025, 6, 1),
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.listar_por_filtros(
+        fuente="todojujuy",
+        clasificacion=["femicidio"],
+        fecha_desde=date(2025, 1, 1),
+    )
+
+    assert result
+    assert all(n.fuente == "todojujuy" for n in result)
+    assert all(n.clasificacion == "femicidio" for n in result)
+    assert all(n.fecha >= date(2025, 1, 1) for n in result)
+
+
+def test_listar_por_filtros_limit_aplicado(db_session, make_raw_article):
+    for i in range(5):
+        _insert_for_mcp(
+            db_session,
+            make_raw_article,
+            f"https://mcp-test.com/list-limit-{i}",
+            "pregon",
+            "femicidio",
+            date(2025, 1, 1),
+        )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.listar_por_filtros(fuente="pregon", limit=2)
+
+    assert len(result) == 2
+
+
+def test_listar_por_filtros_orden_fecha_desc(db_session, make_raw_article):
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-order-old",
+        "pregon",
+        "femicidio",
+        date(2025, 1, 1),
+    )
+    _insert_for_mcp(
+        db_session,
+        make_raw_article,
+        "https://mcp-test.com/list-order-new",
+        "pregon",
+        "femicidio",
+        date(2025, 12, 1),
+    )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.listar_por_filtros(fuente="pregon", limit=10)
+    fechas = [n.fecha for n in result]
+
+    assert fechas == sorted(fechas, reverse=True)
+
+
+def test_buscar_texto_sin_limit_devuelve_todos(db_session, make_raw_article):
+    for i in range(3):
+        repo = NoticiaRepository(db_session)
+        repo.guardar(
+            make_raw_article(
+                url=f"https://mcp-test.com/text-all-{i}",
+                titulo=f"Caso Belgrano {i}",
+            )
+        )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.buscar_texto("Belgrano")
+
+    assert len(result) >= 3
+
+
+def test_buscar_texto_con_limit_acota_resultado(db_session, make_raw_article):
+    for i in range(3):
+        repo = NoticiaRepository(db_session)
+        repo.guardar(
+            make_raw_article(
+                url=f"https://mcp-test.com/text-limit-{i}",
+                titulo=f"Caso Humahuaca {i}",
+            )
+        )
+    repo = NoticiaRepository(db_session)
+
+    result = repo.buscar_texto("Humahuaca", limit=2)
+
+    assert len(result) == 2

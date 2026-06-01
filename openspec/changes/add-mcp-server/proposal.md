@@ -1,6 +1,6 @@
 ## Why
 
-F5 dejó al `Retriever` y al `NoticiaRepository` como interfaces estables consumibles desde Python, pero el objetivo del TF (`Trabajo Final — RAG MCP Femicidios Jujuy`) requiere exponer esas capacidades a través del protocolo MCP estandarizado para que cualquier agente cliente (Claude Desktop, Claude Code, scripts ad-hoc) pueda usarlas sin acoplarse al código del proyecto. Sin F6 el corpus es consumible solo via CLI o Python — la promesa académica de "interfaz MCP estandarizada" queda incumplida.
+F5 dejó al `Retriever` y al `NoticiaRepository` como interfaces estables consumibles desde Python, pero el objetivo del TF (`Trabajo Final — RAG MCP Femicidios Jujuy`) requiere exponer esas capacidades a través del protocolo MCP estandarizado para que cualquier agente cliente (Claude Desktop, OpenCode, Claude Code, scripts ad-hoc) pueda usarlas sin acoplarse al código del proyecto. Sin F6 el corpus es consumible solo via CLI o Python — la promesa académica de "interfaz MCP estandarizada" queda incumplida.
 
 ## What Changes
 
@@ -19,7 +19,7 @@ F5 dejó al `Retriever` y al `NoticiaRepository` como interfaces estables consum
 - Nuevas variables en `Settings`: `MCP_HOST`, `MCP_PORT`, `MCP_PATH`.
 - Nuevas dependencias: `mcp[cli]` (incluye FastMCP), `uvicorn`.
 - Nuevo servicio `femiscraper-mcp` en `docker-compose.yml` que comparte la DB de Postgres existente.
-- Documentación: `docs/mcp-client-config.md` (config para Claude Desktop + transcript de demo), update de `ARCHITECTURE.md` (ya no es solo batch — hay un servicio HTTP long-running).
+- Documentación: `docs/mcp-client-config.md` (config para Claude Desktop, OpenCode y Claude Code + transcripts de demo), update de `ARCHITECTURE.md` (ya no es solo batch — hay un servicio HTTP long-running).
 
 ## Capabilities
 

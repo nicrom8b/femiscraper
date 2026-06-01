@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     DELAY_PAGINA: float = 3.0
     EMBEDDING_MODEL: str = "intfloat/multilingual-e5-base"
     EMBEDDING_DIM: int = 768
+    MCP_HOST: str = "0.0.0.0"
+    MCP_PORT: int = 8000
+    MCP_PATH: str = "/mcp"
     VOYAGE_API_KEY: SecretStr | None = None
     OPENAI_API_KEY: SecretStr | None = None
 

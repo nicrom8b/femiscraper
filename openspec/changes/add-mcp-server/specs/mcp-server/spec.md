@@ -2,16 +2,16 @@
 
 ### Requirement: App FastMCP expone el servidor MCP sobre HTTP Streamable
 
-El sistema SHALL exponer un app FastMCP en `femiscraper/mcp_server/server.py` instanciado como `FastMCP("femiscraper")`. El app SHALL correrse con transport HTTP Streamable apuntando al path configurado en `settings.MCP_PATH` (default `/mcp`). El bind SHALL leer `settings.MCP_HOST` y `settings.MCP_PORT` (defaults `0.0.0.0` y `8000`).
+El sistema SHALL exponer un servidor FastMCP en `femiscraper/mcp_server/server.py` instanciado como `mcp = FastMCP("femiscraper", streamable_http_path=settings.MCP_PATH, ...)`. El módulo SHALL exponer además `app = mcp.streamable_http_app()` como app ASGI para uvicorn. El bind SHALL leer `settings.MCP_HOST` y `settings.MCP_PORT` (defaults `0.0.0.0` y `8000`).
 
-El app SHALL ser importable como `femiscraper.mcp_server.server:app` para ser arrancado por uvicorn directamente o vía el subcomando CLI `mcp-serve`.
+El app ASGI SHALL ser importable como `femiscraper.mcp_server.server:app` para ser arrancado por uvicorn directamente o vía el subcomando CLI `mcp-serve`.
 
 #### Scenario: app importable sin side effects
 - **WHEN** se importa `femiscraper.mcp_server.server`
-- **THEN** se obtiene una instancia FastMCP sin iniciar el lifespan ni cargar el embedder
+- **THEN** se obtiene una instancia ASGI sin iniciar el lifespan ni cargar el embedder
 
 #### Scenario: app expone las 5 tools registradas
-- **WHEN** se llama `await app.list_tools()` (vía Client in-process)
+- **WHEN** se llama `await mcp.list_tools()`
 - **THEN** la lista contiene exactamente `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros`, `buscar_texto`
 
 ### Requirement: Lifespan inicializa Retriever singleton y SessionLocal factory

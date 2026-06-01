@@ -1,6 +1,7 @@
 import argparse
 import json
 import logging
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -290,6 +291,27 @@ def cmd_stats(args: argparse.Namespace) -> None:
         print(f"{fuente:<20} {total:>8} {str(oldest):>12} {str(newest):>12}")
 
 
+def cmd_mcp_serve(args: argparse.Namespace) -> None:
+    modelo = args.model or settings.EMBEDDING_MODEL
+    if modelo not in _EMBEDDER_FACTORIES and not Path(modelo).is_dir():
+        modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
+        print(f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}", file=sys.stderr)
+        sys.exit(1)
+
+    os.environ["EMBEDDING_MODEL"] = modelo
+
+    import uvicorn
+
+    from femiscraper.mcp_server.server import app
+
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        lifespan="on",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="femiscraper",
@@ -330,6 +352,12 @@ def main() -> None:
     p_search.add_argument("--model", default=None, help="Override del modelo embedder")
     p_search.add_argument("--output", choices=["json", "text"], default="json", help="Formato de salida (default: json)")
     p_search.set_defaults(func=cmd_search)
+
+    p_mcp = sub.add_parser("mcp-serve", help="Arrancar servidor MCP HTTP")
+    p_mcp.add_argument("--host", default=settings.MCP_HOST, help="Host de bind (default: %(default)s)")
+    p_mcp.add_argument("--port", type=int, default=settings.MCP_PORT, help="Puerto de bind (default: %(default)s)")
+    p_mcp.add_argument("--model", default=settings.EMBEDDING_MODEL, help="Modelo embedder a usar (default: %(default)s)")
+    p_mcp.set_defaults(func=cmd_mcp_serve)
 
     args = parser.parse_args()
     args.func(args)

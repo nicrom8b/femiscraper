@@ -2,9 +2,9 @@
 
 ## Application Overview
 
-**femiscraper** es un pipeline de scraping + almacenamiento + embeddings diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos, persistirlos en PostgreSQL con vectores semánticos y exponer un dataset reproducible para etiquetado manual. El corpus alimentará un sistema RAG con interfaz MCP (F5/F6).
+**femiscraper** es un pipeline de scraping + almacenamiento + embeddings diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales de Jujuy, normalizar los artículos, persistirlos en PostgreSQL con vectores semánticos y exponer un dataset reproducible para etiquetado manual. El corpus alimenta un sistema RAG con interfaz MCP (F5/F6).
 
-No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo) o `docker compose` (validación final). No tiene health endpoints porque no se despliega en ningún cluster de Kubernetes.
+El proyecto combina procesos batch (`scrape`, `embed`, `sample`) con un servicio HTTP opt-in: el servidor MCP expuesto por `mcp-serve`. El health endpoint `/health` existe solo para este servicio MCP local/demo.
 
 **Versión:** 0.1.0
 **Stack:** Python 3.13 · uv · PostgreSQL 16 · SQLAlchemy 2.0 · Alembic · Docker
@@ -34,12 +34,30 @@ No es un servicio HTTP. Es un proceso batch que corre bajo `uv run` (desarrollo)
 
 ---
 
+## MCP Server
+
+`femiscraper/mcp_server/server.py` define un servidor `FastMCP("femiscraper")` expuesto como app ASGI con HTTP Streamable en `settings.MCP_PATH` (`/mcp` por default). El subcomando `mcp-serve` lo arranca con uvicorn y lee `MCP_HOST`, `MCP_PORT` y `EMBEDDING_MODEL` desde settings/env.
+
+Tools expuestas:
+
+- `buscar_noticias`: retrieval semántico sobre `Retriever`, con filtros por clasificación, fuente y rango de fechas.
+- `consultar_caso`: fetch por ID y devuelve contenido completo + JSONB de entidades.
+- `estadisticas`: agregados por clasificación, fuente y departamento.
+- `listar_por_filtros`: búsqueda estructurada por metadatos sin embeddings.
+- `buscar_texto`: búsqueda lexical exacta en título/contenido.
+
+Flujo de request: cliente MCP → `POST /mcp/` → FastMCP valida argumentos → tool abre una sesión SQLAlchemy corta o usa el `Retriever` singleton → respuesta Pydantic con `url` y `fuente` para citation. El lifespan carga el `Retriever` una sola vez para no reinstanciar el embedder por request. `GET /health` responde `200 {"status":"ok"}` cuando el retriever está listo y `503 {"status":"starting"}` durante startup.
+
+Deployment local: `docker compose up femiscraper-mcp` construye la misma imagen del proyecto, espera Postgres healthy, expone `8000:8000` y usa `/health` como healthcheck. No hay auth/rate limiting; para demos locales se recomienda bind a `127.0.0.1`.
+
+---
+
 ## Project Structure
 
 ```
 femiscraper/
 ├── femiscraper/
-│   ├── main.py            # CLI: subcomandos scrape, stats, sample, embed
+│   ├── main.py            # CLI: subcomandos scrape, stats, sample, embed, search, mcp-serve
 │   ├── config.py          # Settings via pydantic-settings
 │   ├── scrapers/
 │   │   ├── base.py        # BaseScraper (ABC) + RawArticle dataclass
@@ -60,6 +78,7 @@ femiscraper/
 │   │   ├── voyage.py      # VoyageEmbedder (VoyageAI API, retry con backoff)
 │   │   ├── openai.py      # OpenAIEmbedder (OpenAI API, dimensiones Matryoshka)
 │   │   └── pipeline.py    # EmbeddingPipeline + PipelineStats
+│   ├── mcp_server/        # FastMCP HTTP Streamable + tools para agentes MCP
 │   └── storage/
 │       ├── db.py          # SQLAlchemy engine + SessionLocal
 │       ├── models.py      # Noticia ORM model

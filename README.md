@@ -43,6 +43,9 @@ uv run python -m femiscraper.main sample --output dataset_labels.csv
 uv run python -m femiscraper.main embed --dry-run          # contar pendientes
 uv run python -m femiscraper.main embed                    # usar EMBEDDING_MODEL de .env
 uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
+
+# 9. Servidor MCP para agentes compatibles
+uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
 ```
 
 ## Estado actual
@@ -50,7 +53,7 @@ uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 - **F2 (scraping):** 10/10 medios implementados, `ScraperRunner` con ejecución paralela
 - **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
 - **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
-- **F5/F6 (RAG + MCP):** pendientes
+- **F5/F6 (RAG + MCP):** retrieval semántico y servidor MCP HTTP Streamable
 
 Changes completados en `openspec/changes/archive/`.
 

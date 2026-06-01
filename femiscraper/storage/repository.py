@@ -2,6 +2,7 @@ import random
 from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from enum import Enum
+from typing import Any
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -151,6 +152,39 @@ class NoticiaRepository:
 
     # --- F5/F6: consultas RAG y MCP ---
 
+    def obtener_por_id(self, id: int) -> Noticia | None:
+        return self._session.get(Noticia, id)
+
+    def agregados(
+        self,
+        fecha_desde: date | None = None,
+        fecha_hasta: date | None = None,
+    ) -> dict[str, Any]:
+        def aplicar_rango(stmt):
+            if fecha_desde is not None:
+                stmt = stmt.where(Noticia.fecha >= fecha_desde)
+            if fecha_hasta is not None:
+                stmt = stmt.where(Noticia.fecha <= fecha_hasta)
+            return stmt
+
+        total_stmt = aplicar_rango(select(func.count(Noticia.id)))
+        total = self._session.scalar(total_stmt) or 0
+
+        def contar_por(columna) -> dict[str, int]:
+            stmt = aplicar_rango(
+                select(columna, func.count(Noticia.id))
+                .where(columna.is_not(None))
+                .group_by(columna)
+            )
+            return {str(k): int(v) for k, v in self._session.execute(stmt).all() if v}
+
+        return {
+            "total": int(total),
+            "por_clasificacion": contar_por(Noticia.clasificacion),
+            "por_fuente": contar_por(Noticia.fuente),
+            "por_departamento": contar_por(Noticia.departamento),
+        }
+
     def por_fuente(self, fuente: str) -> list[Noticia]:
         return list(
             self._session.scalars(select(Noticia).where(Noticia.fuente == fuente))
@@ -179,14 +213,37 @@ class NoticiaRepository:
             )
         )
 
-    def buscar_texto(self, termino: str) -> list[Noticia]:
+    def listar_por_filtros(
+        self,
+        fuente: str | None = None,
+        departamento: str | None = None,
+        fecha_desde: date | None = None,
+        fecha_hasta: date | None = None,
+        clasificacion: list[str] | None = None,
+        limit: int = 50,
+    ) -> list[Noticia]:
+        stmt = select(Noticia).order_by(Noticia.fecha.desc()).limit(limit)
+        if fuente is not None:
+            stmt = stmt.where(Noticia.fuente == fuente)
+        if departamento is not None:
+            stmt = stmt.where(Noticia.departamento == departamento)
+        if fecha_desde is not None:
+            stmt = stmt.where(Noticia.fecha >= fecha_desde)
+        if fecha_hasta is not None:
+            stmt = stmt.where(Noticia.fecha <= fecha_hasta)
+        if clasificacion is not None:
+            stmt = stmt.where(Noticia.clasificacion.in_(clasificacion))
+        return list(self._session.scalars(stmt))
+
+    def buscar_texto(self, termino: str, limit: int | None = None) -> list[Noticia]:
+        stmt = select(Noticia).where(
+            Noticia.contenido.ilike(f"%{termino}%")
+            | Noticia.titulo.ilike(f"%{termino}%")
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(
-            self._session.scalars(
-                select(Noticia).where(
-                    Noticia.contenido.ilike(f"%{termino}%")
-                    | Noticia.titulo.ilike(f"%{termino}%")
-                )
-            )
+            self._session.scalars(stmt)
         )
 
     # --- dataset ---

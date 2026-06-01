@@ -2,12 +2,12 @@
 
 F5 cerró con un `Retriever` que toma `(query: str, filtros: RAGFilters | None) -> RetrievalResult` y un `NoticiaRepository` con métodos para búsqueda lexical, filtros por fuente/departamento/fecha y conteo. Esos contratos son la dependencia directa de F6. La capa MCP es deliberadamente fina: toma esos contratos y los expone vía un app FastMCP sobre HTTP Streamable.
 
-HTTP Streamable es el transport oficial de MCP a partir de la revisión de 2025 (reemplazo del antiguo SSE + endpoint dual). Usa un único endpoint HTTP que soporta tanto JSON-RPC single-shot como streaming server-to-client por chunks dentro de la misma conexión. FastMCP (≥2.0, incluido en `mcp[cli]`) lo expone con `mcp.run(transport="http")`.
+HTTP Streamable es el transport oficial de MCP a partir de la revisión de 2025 (reemplazo del antiguo SSE + endpoint dual). Usa un único endpoint HTTP que soporta tanto JSON-RPC single-shot como streaming server-to-client por chunks dentro de la misma conexión. FastMCP lo expone con `mcp.streamable_http_app()` para servirlo vía ASGI/uvicorn.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- App FastMCP que exponga las 5 tools sobre HTTP Streamable, integrable con Claude Desktop apuntando a `http://localhost:8000/mcp/`
+- App FastMCP que exponga las 5 tools sobre HTTP Streamable, integrable con Claude Desktop y OpenCode apuntando a `http://localhost:8000/mcp/`
 - Lifespan que carga el embedder una sola vez al arrancar
 - Pydantic schemas que serialicen consistentemente y siempre incluyan `url` + `fuente` para citation
 - Tests unitarios con el `Client` in-process de FastMCP (no requiere levantar HTTP)
@@ -26,7 +26,7 @@ HTTP Streamable es el transport oficial de MCP a partir de la revisión de 2025 
 
 ### 1. HTTP Streamable como transport, no stdio
 
-stdio es lo más simple y lo que la mayoría de demos MCP usan, pero el TF se beneficia de mostrar un servicio HTTP real que puede ser consumido remotamente (defensa académica: "el sistema es accesible desde cualquier cliente MCP por red"). FastMCP hace el switch trivial (`transport="http"`), por lo que el costo es marginal. La penalización ("ahora es un servicio HTTP") se asume y se documenta en `ARCHITECTURE.md`.
+stdio es lo más simple y lo que la mayoría de demos MCP usan, pero el TF se beneficia de mostrar un servicio HTTP real que puede ser consumido remotamente (defensa académica: "el sistema es accesible desde cualquier cliente MCP por red"). FastMCP permite exponer HTTP Streamable como app ASGI (`mcp.streamable_http_app()`), por lo que el costo es marginal. La penalización ("ahora es un servicio HTTP") se asume y se documenta en `ARCHITECTURE.md`.
 
 Alternativa descartada: stdio. Más simple pero menos demostrable como "interfaz estandarizada accesible".
 

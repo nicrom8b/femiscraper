@@ -19,7 +19,12 @@ dependencies = [
     "sentence-transformers>=5.5.1",
     "pyyaml>=6.0.3",
     "rank-bm25>=0.2.2",
+    "mcp[cli]>=1.27.2",
+    "uvicorn>=0.48.0",
 ]
+
+[project.scripts]
+femiscraper = "femiscraper.main:main"
 
 [project.optional-dependencies]
 eval = [
@@ -34,6 +39,12 @@ markers = [
     "integration: tests que requieren Postgres real (docker compose up -d postgres)",
     "slow: tests lentos que descargan modelos reales (excluir con -m 'not slow')",
 ]
+
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+include = ["femiscraper*"]
 
 [dependency-groups]
 dev = [
