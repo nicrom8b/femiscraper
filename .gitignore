@@ -11,3 +11,4 @@ __pycache__/
 data/snapshots/
 dataset_labels.csv
 notebooks/cache/
+backups/
