@@ -34,13 +34,13 @@ logging.basicConfig(
 
 _EMBEDDER_FACTORIES: dict[str, Callable[[], Embedder]] = {
     "intfloat/multilingual-e5-base": lambda: _make_local_embedder(
-        "intfloat/multilingual-e5-base", dim=768, passage_prefix="passage: ", query_prefix="query: "
+        "intfloat/multilingual-e5-base", dim=768, passage_prefix="passage: ", query_prefix="query: ", device="cpu"
     ),
     "sentence-transformers/paraphrase-multilingual-mpnet-base-v2": lambda: _make_local_embedder(
-        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2", dim=768
+        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2", dim=768, device="cpu"
     ),
     "hiiamsid/sentence_similarity_spanish_es": lambda: _make_local_embedder(
-        "hiiamsid/sentence_similarity_spanish_es", dim=768
+        "hiiamsid/sentence_similarity_spanish_es", dim=768, device="cpu"
     ),
     "voyage-3": lambda: _make_voyage_embedder("voyage-3"),
     "text-embedding-3-small": lambda: _make_openai_embedder("text-embedding-3-small", dim=1536),
@@ -312,6 +312,81 @@ def cmd_mcp_serve(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_train(args: argparse.Namespace) -> None:
+    from femiscraper.classifier.trainer import ClassifierTrainer
+
+    csv_path = Path(args.csv)
+    if not csv_path.exists():
+        print(f"ERROR: dataset no encontrado: {csv_path}", file=sys.stderr)
+        sys.exit(1)
+
+    trainer = ClassifierTrainer(csv_path)
+    metrics = trainer.train(args.output)
+
+    print("=== Cross-Validation Results ===")
+    print(f"F1 macro:          {metrics['f1_macro']:.4f}")
+    print(f"Precision macro:   {metrics['precision_macro']:.4f}")
+    print(f"Recall macro:      {metrics['recall_macro']:.4f}")
+    print()
+    for i, (f1, p, r) in enumerate(zip(
+        metrics["f1_macro_per_fold"],
+        metrics["precision_macro_per_fold"],
+        metrics["recall_macro_per_fold"],
+    )):
+        print(f"  Fold {i+1}: F1={f1:.4f}  P={p:.4f}  R={r:.4f}")
+
+    if metrics["f1_macro"] < 0.80:
+        print(f"\n[WARN] F1 macro {metrics['f1_macro']:.3f} < 0.80 — criterio del TF no alcanzado")
+
+    print(f"\nModelo guardado en: {args.output}")
+
+
+def cmd_classify(args: argparse.Namespace) -> None:
+    from femiscraper.classifier.predictor import Predictor
+
+    model_path = Path(args.model)
+    try:
+        predictor = Predictor(model_path)
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+
+        if args.dry_run:
+            noticias = list(repo.sin_clasificar())
+            print(f"Noticias sin clasificar: {len(noticias)}")
+            return
+
+        total_por_clase: dict[str, int] = {}
+        batch: list = []
+        total = 0
+
+        for noticia in repo.sin_clasificar():
+            batch.append(noticia)
+            if len(batch) >= args.batch_size:
+                _flush_classify_batch(predictor, repo, batch, total_por_clase)
+                total += len(batch)
+                batch = []
+
+        if batch:
+            _flush_classify_batch(predictor, repo, batch, total_por_clase)
+            total += len(batch)
+
+        print(f"Clasificación completada: {total} noticias")
+        for clase, count in sorted(total_por_clase.items(), key=lambda x: -x[1]):
+            print(f"  {clase}: {count}")
+
+
+def _flush_classify_batch(predictor, repo, batch, total_por_clase):
+    textos = [f"{n.titulo} {n.contenido}" for n in batch]
+    results = predictor.predict(textos)
+    for noticia, (clase, score) in zip(batch, results):
+        repo.actualizar_clasificacion(noticia.id, clase, score)
+        total_por_clase[clase] = total_por_clase.get(clase, 0) + 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="femiscraper",
@@ -358,6 +433,18 @@ def main() -> None:
     p_mcp.add_argument("--port", type=int, default=settings.MCP_PORT, help="Puerto de bind (default: %(default)s)")
     p_mcp.add_argument("--model", default=settings.EMBEDDING_MODEL, help="Modelo embedder a usar (default: %(default)s)")
     p_mcp.set_defaults(func=cmd_mcp_serve)
+
+    p_train = sub.add_parser("train", help="Entrenar clasificador TF-IDF + LR")
+    p_train.add_argument("--csv", default="dataset_labels.csv", help="Dataset CSV de entrada (default: %(default)s)")
+    p_train.add_argument("--output", default="models/classifier.joblib", help="Modelo de salida (default: %(default)s)")
+    p_train.add_argument("--cv", type=int, default=5, help="Folds de cross-validation (default: %(default)s)")
+    p_train.set_defaults(func=cmd_train)
+
+    p_classify = sub.add_parser("classify", help="Clasificar noticias sin_clasificar")
+    p_classify.add_argument("--model", default="models/classifier.joblib", help="Modelo entrenado (default: %(default)s)")
+    p_classify.add_argument("--batch-size", type=int, default=256, dest="batch_size", help="Tamaño de batch (default: %(default)s)")
+    p_classify.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no clasificar")
+    p_classify.set_defaults(func=cmd_classify)
 
     args = parser.parse_args()
     args.func(args)

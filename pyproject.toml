@@ -21,6 +21,7 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "mcp[cli]>=1.27.2",
     "uvicorn>=0.48.0",
+    "scikit-learn>=1.6",
 ]
 
 [project.scripts]

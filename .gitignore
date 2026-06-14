@@ -12,3 +12,4 @@ data/snapshots/
 dataset_labels.csv
 notebooks/cache/
 backups/
+models/*.joblib
