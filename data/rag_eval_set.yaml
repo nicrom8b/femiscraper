@@ -108,6 +108,6 @@
 
 - id: q20
   tipo: open_ended
-  query: mujer asesinada Jujuy 2025
+  query: mujer asesinada Jujuy 2026
   relevant_ids: []
   notas: Query genérica para medir cobertura baseline

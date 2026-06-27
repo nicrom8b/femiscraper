@@ -113,7 +113,7 @@
 - [x] 16.1 `uv run pytest -v -m "not slow"` — 200 passed
 - [x] 16.2 `uv run ruff check femiscraper/rag/ tests/rag/ femiscraper/main.py tests/test_cli_search.py` — sin errores
 - [x] 16.3 `uv run alembic check` — falla por HNSW index pre-existente (no introducido por este change)
-- [ ] 16.4 Smoke test integrado: bloqueado por SSL issue con HuggingFace en este entorno (ver 12.3 para prueba E2E equivalente)
+- [x] 16.4 Smoke test integrado: `search "femicidio en La Quiaca" --top-k 5` + JSON con filtro + query vacío — 3/3 OK
 
 ## 17. Milestone — Sesión con la co-directora (manual, bloquea 18–20)
 
