@@ -86,6 +86,13 @@ uv run python -m femiscraper.main stats
 uv run pytest                    # suite completa
 uv run pytest tests/storage/ -v  # solo storage
 uv run pytest tests/dataset/ -v  # solo dataset
+uv run pytest -m "not slow"      # excluye tests que requieren el modelo e5-base local
+
+# Tests slow/integration de RAG (tests/rag/test_integration.py) requieren
+# el modelo intfloat/multilingual-e5-base en /tmp/multilingual-e5-base.
+# huggingface_hub (requests/httpx) queda bloqueado por el proxy de red;
+# este script descarga los archivos vía curl, que sí pasa:
+./scripts/setup_e5_model.sh
 
 # Lint:
 uv run ruff check femiscraper/ tests/

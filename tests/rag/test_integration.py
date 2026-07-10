@@ -3,7 +3,7 @@ Integration tests for the Retriever using a real Postgres DB and a local embedde
 
 Requires:
 - docker compose up -d postgres
-- Model pre-downloaded at /tmp/multilingual-e5-base (or any local path)
+- Model pre-downloaded at /tmp/multilingual-e5-base (correr scripts/setup_e5_model.sh)
 
 Run with:  uv run pytest tests/rag/test_integration.py -v -m slow
 """
