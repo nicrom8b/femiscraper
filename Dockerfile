@@ -11,9 +11,22 @@ RUN apt-get update \
 
 # Layer de deps (cacheable)
 COPY pyproject.toml uv.lock* ./
+
+# batch: scrape, classify, sample, stats — sin dependencias ML (sentence-transformers/torch)
+FROM base AS batch
 RUN uv sync --frozen --no-dev
 
-# Código
+COPY femiscraper ./femiscraper
+COPY alembic.ini ./
+COPY alembic ./alembic
+
+ENTRYPOINT ["uv", "run"]
+CMD ["python", "-m", "femiscraper.main", "--help"]
+
+# serve: embed, search, mcp-serve — incluye el extra ml
+FROM base AS serve
+RUN uv sync --frozen --no-dev --extra ml
+
 COPY femiscraper ./femiscraper
 COPY alembic.ini ./
 COPY alembic ./alembic

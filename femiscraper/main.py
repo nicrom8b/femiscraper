@@ -48,7 +48,15 @@ _EMBEDDER_FACTORIES: dict[str, Callable[[], Embedder]] = {
 
 
 def _make_local_embedder(model_id: str, dim: int, passage_prefix: str = "", query_prefix: str = "", device: str | None = None) -> Embedder:
-    from femiscraper.embeddings.local import LocalEmbedder
+    try:
+        from femiscraper.embeddings.local import LocalEmbedder
+    except ImportError:
+        print(
+            "ERROR: este comando requiere las dependencias ML. "
+            "Instalá con: uv sync --extra ml (o usá la imagen Docker 'serve').",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     return LocalEmbedder(model_id, dim=dim, passage_prefix=passage_prefix, query_prefix=query_prefix, device=device)
 
 

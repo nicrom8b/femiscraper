@@ -1,3 +1,4 @@
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -103,6 +104,16 @@ def test_embed_batch_size_propaga_a_pipeline(capsys):
     # EmbeddingPipeline was constructed with batch_size=64
     _, kwargs = mock_pipeline_cls.call_args
     assert kwargs.get("batch_size") == 64
+
+
+def test_embed_sin_extra_ml_sale_no_cero_con_mensaje_accionable(capsys):
+    with patch.dict(sys.modules, {"femiscraper.embeddings.local": None}):
+        with pytest.raises(SystemExit) as exc_info:
+            _invoke_main(["embed", "--model", "intfloat/multilingual-e5-base"])
+
+    assert exc_info.value.code != 0
+    captured = capsys.readouterr()
+    assert "uv sync --extra ml" in captured.err
 
 
 def test_embed_dim_mismatch_sale_no_cero_sin_invocar_embedder(capsys):

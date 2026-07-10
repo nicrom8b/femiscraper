@@ -27,7 +27,7 @@ El proyecto combina procesos batch (`scrape`, `embed`, `sample`) con un servicio
 | Fechas | python-dateutil, dateparser | ≥2.9 / ≥1.4 |
 | Driver Postgres | psycopg[binary] | ≥3.3.3 |
 | Vectores | pgvector + pgvector-sqlalchemy | ≥0.3 |
-| Embeddings locales | sentence-transformers | ≥4.1 |
+| Embeddings locales | sentence-transformers (extra opcional `ml`, ver [Deployment](#deployment)) | ≥5.5.1 |
 | Tests | pytest + pytest-postgresql | ≥9.0 / ≥8.0 |
 | Lint | ruff | ≥0.15 |
 | Contenedores | Docker + docker-compose | — |
@@ -383,6 +383,27 @@ stats = pipeline.run(include_unclassified=False)
 | `embed` | `cmd_embed` | Genera embeddings con `--model`, `--batch-size` (32), `--include-unclassified`, `--dry-run` |
 
 El subcomando `embed` selecciona el embedder via `--model` (o `settings.EMBEDDING_MODEL`). Modelos no reconocidos terminan con código no-cero listando los soportados. `--dry-run` imprime el conteo de pendientes sin llamar al embedder.
+
+---
+
+## Deployment
+
+Monolito modular: un único codebase/`pyproject.toml`/`uv.lock`, `Dockerfile` multi-stage con dos targets de build. Decisión y alternativas descartadas documentadas en [`docs/adr/0001-monolito-modular.md`](docs/adr/0001-monolito-modular.md).
+
+| Target | Instala | Subcomandos que corre | Servicio compose |
+|---|---|---|---|
+| `batch` | Core deps, sin extra `ml` | `scrape`, `classify`, `sample`, `stats` | `app` |
+| `serve` | Core deps + extra `ml` (`sentence-transformers`) | `embed`, `search`, `mcp-serve` | `femiscraper-mcp` |
+
+`sentence-transformers` es el único extra opcional (`[project.optional-dependencies] ml`) — es la única dependencia que arrastra peso significativo (PyTorch). `scikit-learn` (usado por `classify`) y `mcp`/`uvicorn` quedan en core: son livianos o los usa el camino batch.
+
+`_make_local_embedder()` en `main.py` hace el import de `sentence_transformers` de forma lazy (dentro de la función, no a nivel de módulo) y captura `ImportError` para emitir un mensaje accionable (`uv sync --extra ml`) en vez de propagar el traceback crudo cuando el extra no está instalado. `mcp-serve` y `search` llegan al mismo guard vía `_build_retriever()`, que usa la misma factory.
+
+```bash
+docker build --target batch -t femiscraper:batch .
+docker build --target serve -t femiscraper:serve .
+docker compose build   # construye ambos con su target declarado en docker-compose.yml
+```
 
 ---
 

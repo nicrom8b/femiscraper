@@ -17,7 +17,9 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      target: batch
     env_file: .env
     depends_on:
       postgres:
@@ -29,7 +31,9 @@ services:
     profiles: ["app"]    # no se levanta por default — solo cuando se pide
 
   femiscraper-mcp:
-    build: .
+    build:
+      context: .
+      target: serve
     env_file: .env
     environment:
       DB_URL: postgresql+psycopg://femiscraper:femiscraper@postgres:5432/femiscraper
@@ -39,6 +43,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - hf_cache:/root/.cache/huggingface    # evita re-descargar el modelo en cada restart
     ports:
       - "8000:8000"
     command: ["--no-sync", "python", "-m", "femiscraper.main", "mcp-serve", "--host", "0.0.0.0", "--port", "8000"]
@@ -51,3 +57,4 @@ services:
 
 volumes:
   postgres_data:
+  hf_cache:

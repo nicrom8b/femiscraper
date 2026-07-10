@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "femiscraper": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp"
+    },
+    "whimsical-desktop": {
+      "type": "http",
+      "url": "http://localhost:21190/mcp"
+    }
+  }
+}

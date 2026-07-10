@@ -637,7 +637,6 @@ dependencies = [
     { name = "rank-bm25" },
     { name = "requests" },
     { name = "scikit-learn" },
-    { name = "sentence-transformers" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
@@ -648,6 +647,9 @@ eval = [
     { name = "openai" },
     { name = "pandas" },
     { name = "voyageai" },
+]
+ml = [
+    { name = "sentence-transformers" },
 ]
 
 [package.dev-dependencies]
@@ -677,12 +679,12 @@ requires-dist = [
     { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "requests", specifier = ">=2.33.1" },
     { name = "scikit-learn", specifier = ">=1.6" },
-    { name = "sentence-transformers", specifier = ">=5.5.1" },
+    { name = "sentence-transformers", marker = "extra == 'ml'", specifier = ">=5.5.1" },
     { name = "sqlalchemy", specifier = ">=2.0.49" },
     { name = "uvicorn", specifier = ">=0.48.0" },
     { name = "voyageai", marker = "extra == 'eval'", specifier = ">=0.3.7" },
 ]
-provides-extras = ["eval"]
+provides-extras = ["ml", "eval"]
 
 [package.metadata.requires-dev]
 dev = [

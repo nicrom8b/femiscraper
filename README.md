@@ -48,6 +48,32 @@ uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
 ```
 
+## Docker: imágenes batch y serve
+
+El `Dockerfile` es multi-stage con dos targets — ver [ARCHITECTURE.md § Deployment](ARCHITECTURE.md#deployment) y el [ADR 0001](docs/adr/0001-monolito-modular.md) para la justificación.
+
+```bash
+# Build manual de cada imagen
+docker build --target batch -t femiscraper:batch .   # scrape, classify, sample, stats
+docker build --target serve -t femiscraper:serve .   # embed, search, mcp-serve
+
+# Con docker compose (usa los targets declarados en docker-compose.yml)
+docker compose build
+
+# Correr un scraper puntual con la imagen batch
+docker compose run --rm app python -m femiscraper.main scrape --fuente eltribuno
+
+# Levantar el servidor MCP con la imagen serve
+docker compose up -d femiscraper-mcp
+curl -f http://localhost:8000/health
+```
+
+Para instalar el extra `ml` (`sentence-transformers`) en desarrollo local: `uv sync --extra ml`. Sin el extra, `embed`/`search`/`mcp-serve` fallan con un mensaje accionable en vez de un `ImportError` crudo.
+
+## MCP en Claude Code
+
+Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8000/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`.
+
 ## Estado actual
 
 - **F2 (scraping):** 10/10 medios implementados, `ScraperRunner` con ejecución paralela
