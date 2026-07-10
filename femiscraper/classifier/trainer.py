@@ -22,7 +22,7 @@ class ClassifierTrainer:
             for row in reader:
                 texto = f"{row['titulo']} {row['contenido']}"
                 X.append(texto)
-                y.append(row["clasificacion"])
+                y.append(row["etiqueta"])
         return X, y
 
     def build_pipeline(self) -> Pipeline:

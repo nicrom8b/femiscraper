@@ -374,6 +374,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
             _flush_classify_batch(predictor, repo, batch, total_por_clase)
             total += len(batch)
 
+        session.commit()
         print(f"Clasificación completada: {total} noticias")
         for clase, count in sorted(total_por_clase.items(), key=lambda x: -x[1]):
             print(f"  {clase}: {count}")
