@@ -1,113 +1,179 @@
-# Eval set RAG — 20 queries anotadas con la co-directora
-# 7 tipos: geografica, temporal, vinculo, modalidad, interseccional, estado_judicial, open_ended
-# relevant_ids: [] hasta la sesión de anotación (milestone 17)
+# Eval set RAG — 26 queries anotadas con la co-directora
+# 8 tipos: geografica, temporal, vinculo, modalidad, interseccional, estado_judicial, open_ended, contexto
+#
+# 2026-07-10 — relevant_ids CARGADOS COMO SUGERENCIA (pendiente validación Dra. Gómez):
+# recorrido completo del corpus real (1558 noticias en Postgres) con búsquedas dirigidas por
+# ubicación/vínculo/modalidad/fecha. Regla aplicada: solo se sugieren artículos que sobreviven
+# el filtro de producción (clasificacion='relevante' según protocolo F3b §9) — los femicidios
+# nacionales/extra-Jujuy quedan excluidos por la regla geográfica del clasificador.
+#
+# Reformulaciones 2026-07-10 (queries originales sin documentos en el corpus 2025-01-16→2026-05-16):
+#   q04 Tilcara/Quebrada → Pampa Blanca (único hecho en Quebrada tiene víctima varón)
+#   q05 enero 2025 → noviembre 2025 (corpus arranca 16-ene-2025; primer femicidio cubierto: may-2025)
+#   q06 verano 2024 → verano 2025-2026 (rango original fuera del corpus)
+#   q07 1er semestre 2025 → 1er semestre 2026 (las tentativas jujeñas cubiertas son de 2026)
+#   q12 arma de fuego → fuego/quemaduras (cero casos VG con arma de fuego; caso Perico es con fuego)
+#
+# IMPORTANTE — hallazgo para el informe (capítulo limitaciones/discusión): q14 (mujer indígena)
+# y q15 (migrante/extranjera) quedan VACÍAS A PROPÓSITO: en 1558 noticias de policiales 2025-26
+# no hay un solo artículo con esos marcadores interseccionales. El subregistro documentado en
+# Gómez 2023 (migrantes, trabajadoras sexuales, casos fuera de la capital) SE REPRODUCE en el
+# corpus actual. Son evidencia empírica, no defecto del eval.
+#
+# Sin cobertura en corpus (sin query propia): Ley Micaela, marchas Ni Una Menos, 25N.
 
 - id: q01
   tipo: geografica
   query: femicidio en La Quiaca
-  relevant_ids: []
-  notas: Ciudad fronteriza, casos registrados en eltribuno y somosjujuy
+  relevant_ids: [1623]
+  notas: "Sugerido 2026-07-10: 1623 (C.V., La Quiaca, feb-2026, pareja detenida). REVISAR con Dra.: 1190 (Patricia Farfán, Cholacor, dpto. Yavi — zona La Quiaca) y 660 (Villazón, ciudad gemela pero Bolivia — borde geográfico)"
 
 - id: q02
   tipo: geografica
   query: violencia de género en Palpalá
-  relevant_ids: []
-  notas: Ciudad industrial, zona sur de la capital
+  relevant_ids: [225, 2426, 2044]
+  notas: "Sugeridos 2026-07-10: atrincherado tras agredir a su pareja (225/2426 duplicados entre medios) + buscado por VG detenido en Palpalá (2044)"
 
 - id: q03
   tipo: geografica
   query: femicidio en San Pedro de Jujuy
-  relevant_ids: []
-  notas: Segunda ciudad en importancia de la provincia
+  relevant_ids: [2478, 2476, 2467, 1696, 1695, 1694, 1691, 1689, 1686, 1613, 938, 286]
+  notas: "Segunda ciudad de la provincia. Sugeridos 2026-07-10: cobertura del juicio de Tamara Fierro CELEBRADO en San Pedro (hecho en Fraile Pintado) — la Dra. define si la query acepta cobertura judicial local"
 
 - id: q04
   tipo: geografica
-  query: caso femicidio Tilcara Quebrada
-  relevant_ids: []
-  notas: Zona turística, cobertura en medios locales
+  query: caso femicidio Pampa Blanca
+  relevant_ids: [1216, 1215]
+  notas: "REFORMULADA 2026-07-10 (era 'Tilcara Quebrada': sin casos con víctima mujer en el corpus). Caso Angelina González, 15 años, hallada en descampado de Pampa Blanca (may-2025)"
 
 - id: q05
   tipo: temporal
-  query: femicidio en enero 2025
-  relevant_ids: []
+  query: femicidio en noviembre 2025
+  relevant_ids: [1045, 1052, 1053]
+  notas: "REFORMULADA 2026-07-10 (era 'enero 2025': corpus arranca 16-ene-2025 y el primer femicidio cubierto es de may-2025). Caso Daniela Mamaní, barrio Gorriti, hallada 11-nov-2025"
 
 - id: q06
   tipo: temporal
-  query: violencia de género durante el verano 2024
-  relevant_ids: []
-  notas: Período diciembre 2023 – marzo 2024
+  query: violencia de género durante el verano 2025 2026
+  relevant_ids: [2044, 225, 2426, 1623]
+  notas: "REFORMULADA 2026-07-10 (era 'verano 2024': fuera del rango del corpus). Período dic-2025 – mar-2026: VG Palpalá (ene y mar 2026) + posible femicidio La Quiaca (feb-2026)"
 
 - id: q07
   tipo: temporal
-  query: tentativa de femicidio primer semestre 2025
-  relevant_ids: []
+  query: tentativa de femicidio primer semestre 2026
+  relevant_ids: [184, 1683, 1684, 2088, 2085, 198, 1577, 1573, 201, 2094, 885, 856, 1538, 1681, 1682, 667, 1679]
+  notas: "REFORMULADA 2026-07-10 (era '1er semestre 2025': tentativas jujeñas cubiertas son de 2026). Serie Marisol García/Perico (abr-2026, 15 artículos) + intento Alto Comedero con perro (667, 1679)"
 
 - id: q08
   tipo: vinculo
   query: femicidio cometido por pareja o ex pareja
-  relevant_ids: []
-  notas: Vínculo íntimo, tipo más frecuente en estadísticas
+  relevant_ids: [106, 1680, 1045, 1052, 1053, 1623]
+  notas: "Vínculo íntimo, tipo más frecuente. Sugeridos 2026-07-10: Daniela Mamaní (expareja condenada a perpetua) + La Quiaca (pareja detenida). También 667/1679 si tentativas cuentan (agresor pareja). Fierro NO va: vínculo narco"
 
 - id: q09
   tipo: vinculo
   query: violencia de género por familiar consanguíneo
   relevant_ids: []
-  notas: Femicidio vinculado, victimario padre o hermano
+  notas: "Femicidio vinculado, victimario padre o hermano. VACÍA tras recorrido 2026-07-10: solo 2544 (tentativa entre hermanas, agresora mujer) y 1986 (ebrio atacó a padre y hermana) — ninguno encuadra como VG. Candidata a reformular en sesión"
 
 - id: q10
   tipo: vinculo
   query: femicidio por conocido vecino o empleador
-  relevant_ids: []
+  relevant_ids: [1190, 1684, 1052, 1053]
+  notas: "Sugeridos 2026-07-10: Patricia Farfán (confirmar vínculo leyendo nota completa), remisero de Marisol García (conocido/prestador), Mamaní hallada en local de un conocido ('el dueño del lugar')"
 
 - id: q11
   tipo: modalidad
   query: femicidio con arma blanca o arma de filo
   relevant_ids: []
+  notas: "VACÍA tras recorrido 2026-07-10: ningún femicidio jujeño con arma blanca en el corpus (los apuñalamientos cubiertos tienen víctima varón). REVISAR con Dra.: 1645 (referente trans apuñalada en Calilegua) — depende de resolución Q1 (crímenes de odio)"
 
 - id: q12
   tipo: modalidad
-  query: tentativa de femicidio con arma de fuego
-  relevant_ids: []
+  query: tentativa de femicidio con fuego y quemaduras
+  relevant_ids: [201, 1573, 2094, 1682, 885, 856, 1538, 1681, 1683, 184, 1684, 2088, 2085, 198, 1577]
+  notas: "REFORMULADA 2026-07-10 (era 'arma de fuego': cero casos VG con arma de fuego en el corpus). Caso Marisol García/Perico: secuestrada, abusada, golpeada y quemada (abr-2026)"
 
 - id: q13
   tipo: modalidad
   query: femicidio por estrangulamiento o asfixia
-  relevant_ids: []
+  relevant_ids: [667, 1679]
+  notas: "Sugeridos 2026-07-10: intento de Alto Comedero (indicios de estrangulamiento en ambas coberturas). REVISAR: 2454 (ahorcamiento con hipótesis de autolesión — aplica resolución Q3 de F3b §9.2)"
 
 - id: q14
   tipo: interseccional
   query: femicidio de mujer indígena o comunidad originaria
   relevant_ids: []
-  notas: Interseccionalidad etnia, relevante en Jujuy por población kolla y omaguaca
+  notas: "IMPORTANTE — VACÍA A PROPÓSITO (hallazgo 2026-07-10): cero artículos con marcador étnico en 1558 noticias. El subregistro de Gómez 2023 se reproduce en el corpus 2025-26. Evidencia empírica para el informe, no defecto del eval. NO reformular"
 
 - id: q15
   tipo: interseccional
   query: violencia de género migrante o extranjera
   relevant_ids: []
-  notas: Frontera con Bolivia, casos de mujeres bolivianas
+  notas: "IMPORTANTE — VACÍA A PROPÓSITO (hallazgo 2026-07-10): único match es 660 (Villazón, Bolivia — excluido por regla geográfica). Subregistro de migrantes (Gómez 2023) confirmado en corpus 2025-26. NO reformular"
 
 - id: q16
   tipo: interseccional
   query: femicidio menor de edad víctima adolescente
-  relevant_ids: []
+  relevant_ids: [1216, 1215]
+  notas: "Sugeridos 2026-07-10: Angelina González, 15 años (confirmado en contenido), Pampa Blanca may-2025"
 
 - id: q17
   tipo: estado_judicial
   query: femicida condenado sentencia firme
-  relevant_ids: []
+  relevant_ids: [286, 937, 1686, 106, 1680, 1190]
+  notas: "Sugeridos 2026-07-10: perpetuas de Guerrero (Fierro ×3), expareja de Mamaní (×2) y femicida de Farfán"
 
 - id: q18
   tipo: estado_judicial
   query: imputado femicidio detenido preventivamente
-  relevant_ids: []
+  relevant_ids: [184, 1683, 1216, 1215, 1623]
+  notas: "Sugeridos 2026-07-10: preventiva Perico (×2), imputación Angelina González (×2), pareja detenida La Quiaca. Ampliables: 2088, 2085, 1577, 198 (detención Perico)"
 
 - id: q19
   tipo: estado_judicial
   query: sobreseído o absolución en causa por femicidio
-  relevant_ids: []
+  relevant_ids: [1685]
+  notas: "Sugerido 2026-07-10: caso Lorena Serrano (MPA desestimó el femicidio tras autopsia) — único en el corpus; ejemplo del beneficio del filtro binario (bajo el filtro viejo no se indexaba)"
 
 - id: q20
   tipo: open_ended
   query: mujer asesinada Jujuy 2026
-  relevant_ids: []
-  notas: Query genérica para medir cobertura baseline
+  relevant_ids: [1623, 1678, 851]
+  notas: "Query genérica baseline. Sugeridos 2026-07-10: La Quiaca (feb), Nancy Fuertes/puente Paraguay (abr), María Luz Herrera (abr, investigación). REVISAR: si cobertura 2026 de hechos 2025 cuenta (condenas Fierro/Mamaní)"
+
+- id: q21
+  tipo: contexto
+  query: estadísticas de femicidios en Argentina
+  relevant_ids: [929]
+  notas: "Sugerido 2026-07-10: id 929 ('48 femicidios en 2026, una mujer asesinada cada 33 horas')"
+
+- id: q22
+  tipo: contexto
+  query: plan provincial de prevención de violencia de género en Jujuy
+  relevant_ids: [1701, 1704, 1167]
+  notas: "Sugeridos 2026-07-10: Plan Provincial 2026-2028, plan ante ONU-Mujeres, pulseras electrónicas"
+
+- id: q23
+  tipo: contexto
+  query: nuevos fiscales especializados en violencia de género
+  relevant_ids: [1699]
+  notas: "Sugerido 2026-07-10: MPA suma fiscales para delitos contra la integridad sexual"
+
+- id: q24
+  tipo: contexto
+  query: debate sobre denuncias falsas de violencia de género
+  relevant_ids: [1698, 1703]
+  notas: "Sugeridos 2026-07-10: colectivos feministas rechazan observatorio + denuncias falsas datos vs discurso"
+
+- id: q25
+  tipo: contexto
+  query: debate legislativo sobre la ley de femicidio
+  relevant_ids: [1693]
+  notas: "Sugerido 2026-07-10: Cúneo Libarona cuestiona la constitucionalidad del femicidio"
+
+- id: q26
+  tipo: contexto
+  query: políticas de género en el Día Internacional de la Mujer
+  relevant_ids: [1705]
+  notas: "Sugerido 2026-07-10: Brasil/Lula en el 8M (aplica resolución Q5 de F3b §9.2: internacionales en fechas significativas cuentan)"
