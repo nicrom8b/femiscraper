@@ -56,6 +56,14 @@ def test_articulo_guardado(patched_repo):
     assert stats.invalidas == 0
 
 
+def test_scrape_es_invocado_con_el_repo_de_la_sesion(patched_repo):
+    repo = patched_repo(_mock_repo([GuardarResult.GUARDADA]))
+    scraper = _mock_scraper("s", [_raw()])
+    runner = ScraperRunner([scraper], _session_factory)
+    runner.run()
+    scraper.scrape.assert_called_once_with(repo=repo)
+
+
 def test_articulo_duplicado(patched_repo):
     patched_repo(_mock_repo([GuardarResult.DUPLICADA]))
     runner = ScraperRunner([_mock_scraper("s", [_raw()])], _session_factory)

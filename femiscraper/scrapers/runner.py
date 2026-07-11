@@ -80,7 +80,7 @@ class ScraperRunner:
         repo: NoticiaRepository,
         stats: ScrapeStats,
     ) -> None:
-        for raw in scraper.scrape():
+        for raw in scraper.scrape(repo=repo):
             raw.contenido = clean_text(raw.contenido)
             raw.titulo = clean_text(raw.titulo)
             fecha = normalize_date(raw.fecha, scraper.fecha_limite)

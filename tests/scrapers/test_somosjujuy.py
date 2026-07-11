@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import responses as responses_lib
@@ -65,6 +66,26 @@ def test_paginacion_fin_por_contenido_duplicado():
     )
     results = list(scraper.scrape())
     assert results == []
+
+
+@responses_lib.activate
+def test_scrape_saltea_articulo_ya_existente_sin_descargar_detalle():
+    listado_p1 = f"""
+    <html><body>
+      <a href="{_ARTICLE_URL}">Tragedia ruta 62</a>
+    </body></html>
+    """
+    responses_lib.add(responses_lib.GET, POLICIALES_URL, body=listado_p1, status=200)
+    responses_lib.add(responses_lib.GET, f"{POLICIALES_URL}?p=2", body=listado_p1, status=200)
+
+    repo_mock = MagicMock()
+    repo_mock.existe.return_value = True
+
+    scraper = SomosJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+    articulos = list(scraper.scrape(repo=repo_mock))
+
+    assert articulos == []
+    repo_mock.existe.assert_called_once_with(_ARTICLE_URL)
 
 
 @pytest.mark.integration

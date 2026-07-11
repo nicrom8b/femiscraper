@@ -2,11 +2,14 @@ import json
 import re
 import time
 from datetime import date
-from typing import Iterator
+from typing import TYPE_CHECKING, Iterator
 
 from bs4 import BeautifulSoup
 
 from femiscraper.scrapers.base import BaseScraper, RawArticle
+
+if TYPE_CHECKING:
+    from femiscraper.storage.repository import NoticiaRepository
 
 POLICIALES_URL = "https://www.somosjujuy.com.ar/policiales/"
 
@@ -80,7 +83,7 @@ class SomosJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
-    def scrape(self) -> Iterator[RawArticle]:
+    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
         pagina = 1
         last_links: list[str] = []
         while True:
@@ -93,7 +96,11 @@ class SomosJujuyScraper(BaseScraper):
                 break
             last_links = links
             stop = False
+            pagina_toda_conocida = True
             for href in links:
+                if repo is not None and repo.existe(href):
+                    continue
+                pagina_toda_conocida = False
                 art_html = self._get(href)
                 articulo = self._parse_articulo(art_html, href)
                 if articulo is None:
@@ -102,7 +109,7 @@ class SomosJujuyScraper(BaseScraper):
                     stop = True
                     break
                 yield articulo
-            if stop:
+            if stop or (repo is not None and pagina_toda_conocida):
                 break
             pagina += 1
             time.sleep(self.delay_pagina)

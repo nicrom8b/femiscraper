@@ -26,10 +26,9 @@ _RE_LINK = re.compile(r"n\d+$")
 
 class TodoJujuyScraper(BaseScraper):
 
-    def __init__(self, repo: "NoticiaRepository | None" = None, **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._session.verify = False  # todojujuy.com usa cert auto-firmado
-        self._repo = repo
 
     @property
     def fuente(self) -> str:
@@ -95,7 +94,7 @@ class TodoJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
-    def scrape(self) -> Iterator[RawArticle]:
+    def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
         for pagina in range(MAX_PAGINAS):
             html_listado = self._get(self._url_pagina(pagina))
             urls = self._links_listado(html_listado)
@@ -103,9 +102,11 @@ class TodoJujuyScraper(BaseScraper):
                 break
 
             parar = False
+            pagina_toda_conocida = True
             for url_art in urls:
-                if self._repo is not None and self._repo.existe(url_art):
+                if repo is not None and repo.existe(url_art):
                     continue
+                pagina_toda_conocida = False
 
                 html_art = self._get(url_art)
                 articulo = self._parsear_articulo(url_art, html_art)
@@ -118,7 +119,7 @@ class TodoJujuyScraper(BaseScraper):
 
                 yield articulo
 
-            if parar:
+            if parar or (repo is not None and pagina_toda_conocida):
                 break
 
             time.sleep(self.delay_pagina)

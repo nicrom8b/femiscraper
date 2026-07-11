@@ -133,9 +133,11 @@ class PregonScraper(BaseScraper):
         ids_vistos = [i for u in urls_iniciales if (i := self._id_desde_url(u))]
 
         stop = False
+        pagina_toda_conocida = bool(urls_iniciales)
         for url in urls_iniciales:
             if repo is not None and repo.existe(url):
                 continue
+            pagina_toda_conocida = False
             art_html = self._get(url)
             articulo = self._parsear_articulo(url, art_html)
             if articulo is None:
@@ -145,7 +147,7 @@ class PregonScraper(BaseScraper):
                 break
             yield articulo
 
-        if stop:
+        if stop or (repo is not None and pagina_toda_conocida):
             return
 
         # Loop AJAX
@@ -168,9 +170,11 @@ class PregonScraper(BaseScraper):
 
             ids_vistos = nuevos_ids
 
+            pagina_toda_conocida = True
             for url in nuevas_urls:
                 if repo is not None and repo.existe(url):
                     continue
+                pagina_toda_conocida = False
                 art_html = self._get(url)
                 articulo = self._parsear_articulo(url, art_html)
                 if articulo is None:
@@ -178,3 +182,6 @@ class PregonScraper(BaseScraper):
                 if articulo.fecha < self.fecha_limite:
                     return
                 yield articulo
+
+            if repo is not None and pagina_toda_conocida:
+                return

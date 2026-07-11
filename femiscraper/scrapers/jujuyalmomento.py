@@ -93,9 +93,11 @@ class JujuyAlMomentoScraper(BaseScraper):
             last_links = links
 
             stop = False
+            pagina_toda_conocida = True
             for url in links:
                 if repo is not None and repo.existe(url):
                     continue
+                pagina_toda_conocida = False
                 art_html = self._get(url)
                 articulo = self._parsear_articulo(url, art_html)
                 if articulo is None:
@@ -105,7 +107,7 @@ class JujuyAlMomentoScraper(BaseScraper):
                     break
                 yield articulo
 
-            if stop:
+            if stop or (repo is not None and pagina_toda_conocida):
                 break
             pagina += 1
             time.sleep(self.delay_pagina)

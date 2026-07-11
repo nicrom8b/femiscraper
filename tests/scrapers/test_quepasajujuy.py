@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import responses as responses_lib
@@ -53,6 +54,28 @@ def test_parsear_fecha(scraper):
     assert scraper._parsear_fecha("3 May 2025") == date(2025, 5, 3)
     assert scraper._parsear_fecha("1 Ene 2025") == date(2025, 1, 1)
     assert scraper._parsear_fecha("texto sin fecha") is None
+
+
+@responses_lib.activate
+def test_scrape_saltea_articulo_ya_existente_sin_descargar_detalle():
+    listado_minimal = f"""
+    <html><body>
+      <article class="item news withlink">
+        <a href="{_ARTICLE_URL}">Test</a>
+      </article>
+    </body></html>
+    """
+    responses_lib.add(responses_lib.GET, f"{LISTADO_URL}?page=1", body=listado_minimal, status=200)
+    responses_lib.add(responses_lib.GET, f"{LISTADO_URL}?page=2", body="<html></html>", status=200)
+
+    repo_mock = MagicMock()
+    repo_mock.existe.return_value = True
+
+    scraper = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+    articulos = list(scraper.scrape(repo=repo_mock))
+
+    assert articulos == []
+    repo_mock.existe.assert_called_once_with(_ARTICLE_URL)
 
 
 @pytest.mark.integration
