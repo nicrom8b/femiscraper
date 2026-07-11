@@ -59,7 +59,8 @@ class TestCmdClassify:
 
         with patch("femiscraper.main.SessionLocal"), \
              patch("femiscraper.main.NoticiaRepository", return_value=mock_repo), \
-             patch("femiscraper.classifier.predictor.Predictor", return_value=mock_predictor_instance):
+             patch("femiscraper.classifier.batch.NoticiaRepository", return_value=mock_repo), \
+             patch("femiscraper.classifier.batch.Predictor", return_value=mock_predictor_instance):
             args = argparse.Namespace(
                 model=str(tmp_path / "clf.joblib"),
                 batch_size=256,
@@ -70,7 +71,7 @@ class TestCmdClassify:
         mock_repo.actualizar_clasificacion.assert_called_once_with(1, "femicidio", 0.95)
 
     def test_batch_size_respetado(self, tmp_path: Path) -> None:
-        from femiscraper.main import _flush_classify_batch
+        from femiscraper.classifier.batch import _flush_batch
 
         mock_predictor = MagicMock()
         mock_predictor.predict.return_value = [("irrelevante", 0.9)] * 2
@@ -79,7 +80,7 @@ class TestCmdClassify:
         total_por_clase: dict[str, int] = {}
 
         batch = [MagicMock(titulo="A", contenido="B"), MagicMock(titulo="C", contenido="D")]
-        _flush_classify_batch(mock_predictor, mock_repo, batch, total_por_clase)
+        _flush_batch(mock_predictor, mock_repo, batch, total_por_clase)
 
         mock_predictor.predict.assert_called_once()
         assert mock_repo.actualizar_clasificacion.call_count == 2

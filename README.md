@@ -46,6 +46,9 @@ uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 
 # 9. Servidor MCP para agentes compatibles
 uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
+
+# 10. Ingesta orquestada: scrape -> classify -> embed en una sola invocación (ideal para cron)
+uv run python -m femiscraper.main ingest --retries 1
 ```
 
 ## Docker: imágenes batch y serve
@@ -80,6 +83,7 @@ Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost
 - **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
 - **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
 - **F5/F6 (RAG + MCP):** retrieval semántico y servidor MCP HTTP Streamable
+- **Ingesta orquestada:** subcomando `ingest` — `IngestPipeline` con retry/backoff, lock anti-solapamiento y resumen para cron
 
 Changes completados en `openspec/changes/archive/`.
 

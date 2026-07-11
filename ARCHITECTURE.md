@@ -57,8 +57,9 @@ Deployment local: `docker compose up femiscraper-mcp` construye la misma imagen 
 ```
 femiscraper/
 ├── femiscraper/
-│   ├── main.py            # CLI: subcomandos scrape, stats, sample, embed, search, mcp-serve
+│   ├── main.py            # CLI: subcomandos scrape, stats, sample, embed, search, mcp-serve, train, classify, ingest
 │   ├── config.py          # Settings via pydantic-settings
+│   ├── ingest.py          # IngestPipeline, StageResult, IngestStats, advisory_lock, format_resumen
 │   ├── scrapers/
 │   │   ├── base.py        # BaseScraper (ABC) + RawArticle dataclass
 │   │   ├── runner.py      # ScraperRunner + ScrapeStats (ejecución paralela)
@@ -97,7 +98,10 @@ femiscraper/
 │   ├── dataset/           # Tests de DatasetSampler contra Postgres
 │   ├── storage/           # Tests de repositorio contra Postgres
 │   ├── embeddings/        # Tests de Embedder ABC, implementaciones y pipeline
+│   ├── classifier/        # Tests de Predictor, Trainer y classify_pending (batch.py)
 │   ├── test_cli_embed.py  # Tests del subcomando embed
+│   ├── test_ingest.py     # Tests de IngestPipeline, advisory_lock (integration), format_resumen
+│   ├── test_cli_ingest.py # Tests del subcomando ingest
 │   └── fixtures/html/     # Snapshots HTML por fuente
 ├── scripts/
 │   └── validate_sources.py  # Validación standalone de fuentes
@@ -373,7 +377,7 @@ stats = pipeline.run(include_unclassified=False)
 
 ## CLI Layer
 
-`femiscraper/main.py` expone 4 subcomandos vía argparse:
+`femiscraper/main.py` expone, entre otros, estos subcomandos vía argparse:
 
 | Subcomando | Función | Descripción |
 |---|---|---|
@@ -381,8 +385,20 @@ stats = pipeline.run(include_unclassified=False)
 | `stats` | `cmd_stats` | Tabla por fuente con total, oldest, newest |
 | `sample` | `cmd_sample` | Invoca `DatasetSampler` y exporta CSV (`--n 48` default, `--seed`, `--output`, `--fuente`) |
 | `embed` | `cmd_embed` | Genera embeddings con `--model`, `--batch-size` (32), `--include-unclassified`, `--dry-run` |
+| `ingest` | `cmd_ingest` | Orquesta `scrape → classify → embed` vía `IngestPipeline` (ver abajo) |
 
 El subcomando `embed` selecciona el embedder via `--model` (o `settings.EMBEDDING_MODEL`). Modelos no reconocidos terminan con código no-cero listando los soportados. `--dry-run` imprime el conteo de pendientes sin llamar al embedder.
+
+### `ingest` — orquestador scrape → classify → embed (`femiscraper/ingest.py`)
+
+Automatiza las tres invocaciones manuales encadenadas para correr desde cron (ver `add-ingest-scheduler`). Componentes:
+
+- **`IngestPipeline`**: ejecuta los stages en secuencia estricta; si uno agota reintentos, los siguientes no corren. Cada stage se reintenta hasta `--retries` veces (default 1) con backoff exponencial `backoff_base * 2^(n-1)` (`sleep` inyectable para tests). Solo se reintenta ante `Exception` — no ante `KeyboardInterrupt`/`SystemExit`.
+- **`advisory_lock(engine)`**: `pg_try_advisory_lock` session-level (key `INGEST_LOCK_KEY`) en una conexión dedicada que vive lo que dura el pipeline. Si otra ingesta está corriendo, la nueva loguea y termina con `skipped=True` sin ejecutar stages — exit 0 (no es una falla operativa). El lock se libera al cerrar la conexión, incluso si el proceso muere.
+- **`classify_pending(session, model_path, batch_size)`** (`femiscraper/classifier/batch.py`): lógica batch extraída de `cmd_classify`; ambos la comparten.
+- **`format_resumen(stats)`**: resumen estable para grep en logs de cron — una línea por stage (estado, intentos, counts, duración) y una línea `TOTAL:` con `ok`/`FALLO`.
+
+Flags: `--retries` (default 1), `--backoff-base` (default 30.0s), `--model` (embedder del stage embed), `--batch-size` (batch del stage classify, default 256), `--classifier-model` (default `models/classifier.joblib`). Exit code 0 si el pipeline completó o hizo skip por lock; 1 si un stage agotó reintentos.
 
 ---
 
@@ -393,7 +409,7 @@ Monolito modular: un único codebase/`pyproject.toml`/`uv.lock`, `Dockerfile` mu
 | Target | Instala | Subcomandos que corre | Servicio compose |
 |---|---|---|---|
 | `batch` | Core deps, sin extra `ml` | `scrape`, `classify`, `sample`, `stats` | `app` |
-| `serve` | Core deps + extra `ml` (`sentence-transformers`) | `embed`, `search`, `mcp-serve` | `femiscraper-mcp` |
+| `serve` | Core deps + extra `ml` (`sentence-transformers`) | `embed`, `search`, `mcp-serve`, `ingest` | `femiscraper-mcp` |
 
 `sentence-transformers` es el único extra opcional (`[project.optional-dependencies] ml`) — es la única dependencia que arrastra peso significativo (PyTorch). `scikit-learn` (usado por `classify`) y `mcp`/`uvicorn` quedan en core: son livianos o los usa el camino batch.
 

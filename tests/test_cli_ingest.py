@@ -1,0 +1,121 @@
+import io
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import MagicMock, patch
+
+
+def _run_cli(*argv):
+    from femiscraper.main import main
+
+    out = io.StringIO()
+    err = io.StringIO()
+    code = 0
+    with patch.object(sys, "argv", ["femiscraper", *argv]):
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                main()
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_ingest_help_imprime_opciones() -> None:
+    code, out, _ = _run_cli("ingest", "--help")
+
+    assert code == 0
+    assert "--retries" in out
+    assert "--backoff-base" in out
+    assert "--model" in out
+    assert "--batch-size" in out
+    assert "--classifier-model" in out
+
+
+def test_ingest_pipeline_ok_sale_codigo_cero() -> None:
+    from femiscraper.ingest import IngestStats, StageResult
+
+    fake_stats = IngestStats(
+        stages=[
+            StageResult(nombre="scrape", ok=True, intentos=1, duracion_s=1.0, detalle={"guardadas": 1}),
+            StageResult(nombre="classify", ok=True, intentos=1, duracion_s=1.0, detalle={"clasificadas": 1}),
+            StageResult(nombre="embed", ok=True, intentos=1, duracion_s=1.0, detalle={"embebidas": 1}),
+        ],
+        skipped=False,
+        duracion_total_s=3.0,
+    )
+    mock_pipeline = MagicMock()
+    mock_pipeline.run.return_value = fake_stats
+
+    with patch("femiscraper.main.IngestPipeline", return_value=mock_pipeline):
+        code, out, _ = _run_cli("ingest")
+
+    assert code == 0
+    assert "TOTAL:" in out
+
+
+def test_ingest_pipeline_fallo_sale_codigo_uno() -> None:
+    from femiscraper.ingest import IngestStats, StageResult
+
+    fake_stats = IngestStats(
+        stages=[
+            StageResult(nombre="scrape", ok=False, intentos=2, duracion_s=1.0, detalle={}),
+        ],
+        skipped=False,
+        duracion_total_s=1.0,
+    )
+    mock_pipeline = MagicMock()
+    mock_pipeline.run.return_value = fake_stats
+
+    with patch("femiscraper.main.IngestPipeline", return_value=mock_pipeline):
+        code, out, _ = _run_cli("ingest")
+
+    assert code == 1
+    assert "FALLO" in out
+
+
+def test_ingest_skipped_sale_codigo_cero() -> None:
+    from femiscraper.ingest import IngestStats
+
+    fake_stats = IngestStats(stages=[], skipped=True, duracion_total_s=0.0)
+    mock_pipeline = MagicMock()
+    mock_pipeline.run.return_value = fake_stats
+
+    with patch("femiscraper.main.IngestPipeline", return_value=mock_pipeline):
+        code, out, _ = _run_cli("ingest")
+
+    assert code == 0
+
+
+def test_ingest_flags_se_pasan_al_pipeline() -> None:
+    from femiscraper.ingest import IngestStats
+
+    fake_stats = IngestStats(stages=[], skipped=True, duracion_total_s=0.0)
+    mock_pipeline = MagicMock()
+    mock_pipeline.run.return_value = fake_stats
+
+    with patch("femiscraper.main.IngestPipeline", return_value=mock_pipeline) as mock_pipeline_cls:
+        _run_cli("ingest", "--retries", "3", "--backoff-base", "10")
+
+    _, kwargs = mock_pipeline_cls.call_args
+    assert kwargs.get("retries") == 3
+    assert kwargs.get("backoff_base") == 10.0
+
+
+def test_ingest_stage_embed_commitea_la_sesion() -> None:
+    from femiscraper.embeddings.pipeline import PipelineStats
+    from femiscraper.main import _ingest_stage_embed
+
+    mock_session = MagicMock()
+    mock_session.__enter__ = MagicMock(return_value=mock_session)
+    mock_session.__exit__ = MagicMock(return_value=False)
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.run.return_value = PipelineStats(procesadas=5, fallidas=0, skipped=0, duracion_seg=0.1, modelo="fake")
+
+    with patch("femiscraper.main.SessionLocal", return_value=mock_session), \
+         patch("femiscraper.main.NoticiaRepository"), \
+         patch("femiscraper.main._resolve_embedder", return_value=MagicMock()), \
+         patch("femiscraper.main.EmbeddingPipeline", return_value=mock_pipeline):
+        detalle = _ingest_stage_embed("intfloat/multilingual-e5-base")
+
+    assert detalle == {"embebidas": 5, "fallidas": 0}
+    mock_session.commit.assert_called_once()

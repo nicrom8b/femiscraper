@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from femiscraper.config import settings
 from femiscraper.embeddings.embedder import Embedder
 from femiscraper.embeddings.pipeline import EmbeddingPipeline
+from femiscraper.ingest import IngestPipeline, advisory_lock, format_resumen
 from femiscraper.scrapers.elsubmarino import ElSubmarinoScraper
 from femiscraper.scrapers.eltribuno import ElTribunoScraper
 from femiscraper.scrapers.jujuyaldia import JujuyAlDiaScraper
@@ -23,7 +24,7 @@ from femiscraper.scrapers.quepasajujuy import QuePasaJujuyScraper
 from femiscraper.scrapers.runner import ScraperRunner
 from femiscraper.scrapers.somosjujuy import SomosJujuyScraper
 from femiscraper.scrapers.todojujuy import TodoJujuyScraper
-from femiscraper.storage.db import SessionLocal
+from femiscraper.storage.db import SessionLocal, engine
 from femiscraper.storage.models import Noticia
 from femiscraper.storage.repository import NoticiaRepository
 
@@ -152,6 +153,21 @@ def cmd_sample(args: argparse.Namespace) -> None:
     print(f"  Archivo: {output}")
 
 
+def _resolve_embedder(modelo: str) -> Embedder:
+    if modelo in _EMBEDDER_FACTORIES:
+        return _EMBEDDER_FACTORIES[modelo]()
+    if Path(modelo).is_dir():
+        return _make_local_embedder(
+            modelo,
+            dim=settings.EMBEDDING_DIM,
+            passage_prefix="passage: ",
+            query_prefix="query: ",
+            device="cpu",
+        )
+    modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
+    raise ValueError(f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}")
+
+
 def cmd_embed(args: argparse.Namespace) -> None:
     modelo = args.model or settings.EMBEDDING_MODEL
 
@@ -162,15 +178,11 @@ def cmd_embed(args: argparse.Namespace) -> None:
             print(f"Noticias pendientes de embedding: {len(pendientes)}")
         return
 
-    if modelo not in _EMBEDDER_FACTORIES:
-        modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
-        print(
-            f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}",
-            file=sys.stderr,
-        )
+    try:
+        embedder = _resolve_embedder(modelo)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         sys.exit(1)
-
-    embedder = _EMBEDDER_FACTORIES[modelo]()
 
     with SessionLocal() as session:
         repo = NoticiaRepository(session)
@@ -180,6 +192,7 @@ def cmd_embed(args: argparse.Namespace) -> None:
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
+        session.commit()
 
     print(f"Modelo:     {stats.modelo}")
     print(f"Procesadas: {stats.procesadas}")
@@ -192,19 +205,10 @@ def _build_retriever(model: str | None, top_k: int, repo):
     from femiscraper.rag.retriever import Retriever
 
     modelo = model or settings.EMBEDDING_MODEL
-    if modelo in _EMBEDDER_FACTORIES:
-        embedder = _EMBEDDER_FACTORIES[modelo]()
-    elif Path(modelo).is_dir():
-        embedder = _make_local_embedder(
-            modelo,
-            dim=settings.EMBEDDING_DIM,
-            passage_prefix="passage: ",
-            query_prefix="query: ",
-            device="cpu",
-        )
-    else:
-        modelos_str = ", ".join(sorted(_EMBEDDER_FACTORIES))
-        print(f"Modelo desconocido: '{modelo}'. Soportados: {modelos_str}", file=sys.stderr)
+    try:
+        embedder = _resolve_embedder(modelo)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         sys.exit(1)
     return Retriever(embedder, repo, top_k=top_k)
 
@@ -350,14 +354,9 @@ def cmd_train(args: argparse.Namespace) -> None:
 
 
 def cmd_classify(args: argparse.Namespace) -> None:
-    from femiscraper.classifier.predictor import Predictor
+    from femiscraper.classifier.batch import classify_pending
 
     model_path = Path(args.model)
-    try:
-        predictor = Predictor(model_path)
-    except FileNotFoundError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        sys.exit(1)
 
     with SessionLocal() as session:
         repo = NoticiaRepository(session)
@@ -367,33 +366,66 @@ def cmd_classify(args: argparse.Namespace) -> None:
             print(f"Noticias sin clasificar: {len(noticias)}")
             return
 
-        total_por_clase: dict[str, int] = {}
-        batch: list = []
-        total = 0
+        try:
+            total_por_clase = classify_pending(session, model_path, args.batch_size)
+        except FileNotFoundError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
 
-        for noticia in repo.sin_clasificar():
-            batch.append(noticia)
-            if len(batch) >= args.batch_size:
-                _flush_classify_batch(predictor, repo, batch, total_por_clase)
-                total += len(batch)
-                batch = []
-
-        if batch:
-            _flush_classify_batch(predictor, repo, batch, total_por_clase)
-            total += len(batch)
-
-        session.commit()
+        total = sum(total_por_clase.values())
         print(f"Clasificación completada: {total} noticias")
         for clase, count in sorted(total_por_clase.items(), key=lambda x: -x[1]):
             print(f"  {clase}: {count}")
 
 
-def _flush_classify_batch(predictor, repo, batch, total_por_clase):
-    textos = [f"{n.titulo} {n.contenido}" for n in batch]
-    results = predictor.predict(textos)
-    for noticia, (clase, score) in zip(batch, results):
-        repo.actualizar_clasificacion(noticia.id, clase, score)
-        total_por_clase[clase] = total_por_clase.get(clase, 0) + 1
+def _ingest_stage_scrape() -> dict[str, int]:
+    scrapers = _build_scrapers(list(_SCRAPER_FACTORIES))
+    runner = ScraperRunner(scrapers, SessionLocal)
+    stats_list = runner.run()
+    return {
+        "guardadas": sum(s.guardadas for s in stats_list),
+        "duplicadas": sum(s.duplicadas for s in stats_list),
+        "invalidas": sum(s.invalidas for s in stats_list),
+    }
+
+
+def _ingest_stage_classify(model_path: Path, batch_size: int) -> dict[str, int]:
+    from femiscraper.classifier.batch import classify_pending
+
+    with SessionLocal() as session:
+        return classify_pending(session, model_path, batch_size)
+
+
+def _ingest_stage_embed(modelo: str) -> dict[str, int]:
+    embedder = _resolve_embedder(modelo)
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        pipeline = EmbeddingPipeline(embedder, repo)
+        stats = pipeline.run()
+        session.commit()
+    return {"embebidas": stats.procesadas, "fallidas": stats.fallidas}
+
+
+def cmd_ingest(args: argparse.Namespace) -> None:
+    modelo = args.model or settings.EMBEDDING_MODEL
+    classifier_model = Path(args.classifier_model)
+
+    stages = [
+        ("scrape", _ingest_stage_scrape),
+        ("classify", lambda: _ingest_stage_classify(classifier_model, args.batch_size)),
+        ("embed", lambda: _ingest_stage_embed(modelo)),
+    ]
+
+    pipeline = IngestPipeline(
+        stages,
+        retries=args.retries,
+        backoff_base=args.backoff_base,
+        lock_factory=lambda: advisory_lock(engine),
+    )
+    stats = pipeline.run()
+
+    print(format_resumen(stats))
+    sys.exit(0 if stats.ok else 1)
 
 
 def main() -> None:
@@ -454,6 +486,14 @@ def main() -> None:
     p_classify.add_argument("--batch-size", type=int, default=256, dest="batch_size", help="Tamaño de batch (default: %(default)s)")
     p_classify.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no clasificar")
     p_classify.set_defaults(func=cmd_classify)
+
+    p_ingest = sub.add_parser("ingest", help="Orquestar pipeline scrape -> classify -> embed")
+    p_ingest.add_argument("--retries", type=int, default=1, help="Reintentos por stage (default: %(default)s)")
+    p_ingest.add_argument("--backoff-base", type=float, default=30.0, dest="backoff_base", help="Base del backoff exponencial en segundos (default: %(default)s)")
+    p_ingest.add_argument("--model", default=None, help="Modelo embedder a usar (override de settings)")
+    p_ingest.add_argument("--batch-size", type=int, default=256, dest="batch_size", help="Tamaño de batch del stage classify (default: %(default)s)")
+    p_ingest.add_argument("--classifier-model", default="models/classifier.joblib", dest="classifier_model", help="Modelo del clasificador (default: %(default)s)")
+    p_ingest.set_defaults(func=cmd_ingest)
 
     args = parser.parse_args()
     args.func(args)
