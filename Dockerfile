@@ -23,13 +23,20 @@ COPY alembic ./alembic
 ENTRYPOINT ["uv", "run"]
 CMD ["python", "-m", "femiscraper.main", "--help"]
 
-# serve: embed, search, mcp-serve — incluye el extra ml
+# scheduler: docker:cli + tzdata — crond de BusyBox necesita el paquete tzdata
+# para resolver zonas con nombre (America/Argentina/Jujuy); sin él, TZ= no
+# tiene ningún efecto porque Alpine no trae /usr/share/zoneinfo por default.
+FROM docker:cli AS scheduler
+RUN apk add --no-cache tzdata
+
+# serve: embed, search, mcp-serve, ingest — incluye el extra ml
 FROM base AS serve
 RUN uv sync --frozen --no-dev --extra ml
 
 COPY femiscraper ./femiscraper
 COPY alembic.ini ./
 COPY alembic ./alembic
+COPY models ./models
 
 ENTRYPOINT ["uv", "run"]
 CMD ["python", "-m", "femiscraper.main", "--help"]

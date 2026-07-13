@@ -73,6 +73,28 @@ curl -f http://localhost:8000/health
 
 Para instalar el extra `ml` (`sentence-transformers`) en desarrollo local: `uv sync --extra ml`. Sin el extra, `embed`/`search`/`mcp-serve` fallan con un mensaje accionable en vez de un `ImportError` crudo.
 
+## Operación: ingesta programada (scheduler)
+
+La ingesta (`scrape → classify → embed`) puede correr sola dos veces por día (06:00 y 13:00 hora de Jujuy) vía un `scheduler` declarado en `docker-compose.yml` — no requiere crontab del host.
+
+**Importante:** correr estos comandos siempre parados en la raíz del proyecto. El `scheduler` monta el proyecto en el mismo path absoluto que expande `${PWD}` al momento de levantarlo — si se invoca desde otro directorio (`--project-directory`, un `.service` de systemd sin `WorkingDirectory`, etc.), el mount queda desalineado con el path que `scripts/crontab` usa para el `cd`.
+
+```bash
+# Activar el scheduler (no se levanta con `docker compose up -d` por default)
+docker compose --profile cron up -d scheduler
+
+# Ver logs — incluye la salida de cada corrida programada (resumen `TOTAL:` de ingest)
+docker compose logs -f scheduler
+
+# Correr una ingesta manual fuera de horario (mismo código que ejecuta el cron)
+docker compose run --rm ingest-job
+
+# Ajustar los horarios: editar scripts/crontab y reiniciar el scheduler
+docker compose --profile cron restart scheduler
+```
+
+Al deployar en un servidor nuevo, editar el path absoluto inlineado en `scripts/crontab` para que coincida con el path del proyecto en ese host (ver comentario en el archivo). Detalles de diseño y trade-offs en [ADR 0001](docs/adr/0001-monolito-modular.md) y [ARCHITECTURE.md § Ingesta programada](ARCHITECTURE.md#ingesta-programada-scheduler--ingest-job).
+
 ## MCP en Claude Code
 
 Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8000/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`.
@@ -84,6 +106,7 @@ Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost
 - **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
 - **F5/F6 (RAG + MCP):** retrieval semántico y servidor MCP HTTP Streamable
 - **Ingesta orquestada:** subcomando `ingest` — `IngestPipeline` con retry/backoff, lock anti-solapamiento y resumen para cron
+- **Scheduler:** servicios `ingest-job`/`scheduler` en docker-compose — ingesta automática 2×/día (06:00 y 13:00 hora de Jujuy) sin crontab del host
 
 Changes completados en `openspec/changes/archive/`.
 

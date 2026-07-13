@@ -409,7 +409,7 @@ Monolito modular: un único codebase/`pyproject.toml`/`uv.lock`, `Dockerfile` mu
 | Target | Instala | Subcomandos que corre | Servicio compose |
 |---|---|---|---|
 | `batch` | Core deps, sin extra `ml` | `scrape`, `classify`, `sample`, `stats` | `app` |
-| `serve` | Core deps + extra `ml` (`sentence-transformers`) | `embed`, `search`, `mcp-serve`, `ingest` | `femiscraper-mcp` |
+| `serve` | Core deps + extra `ml` (`sentence-transformers`) | `embed`, `search`, `mcp-serve`, `ingest` | `femiscraper-mcp`, `ingest-job` |
 
 `sentence-transformers` es el único extra opcional (`[project.optional-dependencies] ml`) — es la única dependencia que arrastra peso significativo (PyTorch). `scikit-learn` (usado por `classify`) y `mcp`/`uvicorn` quedan en core: son livianos o los usa el camino batch.
 
@@ -420,6 +420,32 @@ docker build --target batch -t femiscraper:batch .
 docker build --target serve -t femiscraper:serve .
 docker compose build   # construye ambos con su target declarado en docker-compose.yml
 ```
+
+El target `serve` también copia `models/` a la imagen (`COPY models ./models`) — el stage `classify` de `ingest` necesita `models/classifier.joblib` empaquetado, ya que `ingest-job` corre sin bind mounts de código (ver abajo). El `.joblib` no está versionado en git (ver [ADR 0001](docs/adr/0001-monolito-modular.md) y `add-classifier`); hay que entrenarlo localmente (`uv run python -m femiscraper train`) antes de un `docker compose build` que vaya a correr `ingest`.
+
+### Ingesta programada (scheduler → ingest-job)
+
+Dos servicios adicionales en `docker-compose.yml`, documentados en el change `add-ingest-scheduler` ([specs/deployment](openspec/specs/deployment/spec.md), [ADR 0001](docs/adr/0001-monolito-modular.md)):
+
+```
+scheduler (docker:cli + tzdata, profile "cron", TZ=America/Argentina/Jujuy)
+  │  crond -f  lee scripts/crontab (montado en /etc/crontabs/root:ro)
+  │  06:00 y 13:00 hora de Jujuy
+  ▼
+docker compose run --rm ingest-job   ← invocado por crond usando el socket de Docker montado
+  │  imagen serve, sin bind mounts, profile "jobs" (efímero)
+  ▼
+python -m femiscraper.main ingest
+  scrape → classify → embed          ← IngestPipeline con advisory lock anti-solapamiento
+  │
+  ▼
+Postgres (noticias) — mismo destino que la ingesta manual
+```
+
+- **`ingest-job`**: mismo target `serve` que `femiscraper-mcp`, pero sin bind mounts de código (corre el código de la imagen, no el working tree) y sin puertos — es un proceso efímero (`docker compose run`, nunca `up`).
+- **`scheduler`**: imagen `docker:cli` con `tzdata` agregado (Alpine no lo trae por default — sin él, `TZ=` no tiene efecto y crond corre en UTC). Monta el socket de Docker y el proyecto en el mismo path absoluto que el host, para que `docker compose run` invocado desde adentro se adhiera al stack ya levantado en vez de crear uno paralelo.
+- **BusyBox `crond`** no soporta asignaciones `VAR=valor` dentro del crontab (a diferencia de vixie-cron) ni hereda el `working_dir` del contenedor para los jobs — por eso `scripts/crontab` usa `cd <path absoluto> && docker compose run ...` con el path inlineado en cada línea, en vez de una variable `PROJECT_DIR=` compartida.
+- Ninguno de los dos servicios se levanta con `docker compose up -d` sin profile — `ingest-job` requiere `run --rm` explícito y `scheduler` requiere `--profile cron`.
 
 ---
 

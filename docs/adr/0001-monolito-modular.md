@@ -64,6 +64,18 @@ El tamaño de `batch` es mayor al estimado original en el diseño (~300-400 MB) 
 
 El tamaño de `serve` (8.4 GB) es sustancialmente mayor al estimado original (~3 GB): `sentence-transformers` resuelve por default el wheel de PyTorch con soporte CUDA completo (`nvidia-cublas`, `nvidia-cudnn`, etc.), aunque el código de este proyecto fuerza `device="cpu"` en todos los usos de `LocalEmbedder`. Reducir esto a un wheel CPU-only de PyTorch es una optimización independiente de esta decisión de empaquetado (monolito vs. microservicios) — queda fuera de alcance de este change y documentado aquí como oportunidad futura.
 
+## Scheduler de ingesta: crond-en-compose vs. Ofelia vs. cron del host
+
+Change `add-ingest-scheduler`. El disparador de `ingest` (2×/día) debía vivir dentro del stack declarado en `docker-compose.yml`, no en configuración externa al repo — mismo principio de dev/prod parity que motiva este ADR.
+
+| Opción | Veredicto |
+|---|---|
+| **`docker:cli` + `crond` invocando `docker compose run`** (elegida) | Los jobs reutilizan la definición de servicios del compose (env_file, red, imagen) — una sola fuente de verdad. |
+| Ofelia (scheduler docker-native por labels) | Los jobs se definen en labels (`ofelia.job-run.x.image/.environment/...`) → duplica `DB_URL`, red y demás config que el compose ya declara. Dos fuentes de verdad. |
+| Cron del host | Rompe dev/prod parity: el stack deja de ser autocontenido en compose; el deploy a un VPS requiere tocar el crontab del host a mano en vez de `docker compose up`. |
+
+**Trade-off aceptado — socket de Docker montado:** el servicio `scheduler` monta `/var/run/docker.sock` para poder invocar `docker compose run --rm ingest-job`. Esto le da al contenedor control total del daemon Docker del host (equivalente a root en el host) — cualquier proceso dentro de `scheduler` puede crear, inspeccionar o destruir cualquier contenedor, incluido montar volúmenes arbitrarios del host. Aceptable en el VPS single-tenant de este proyecto (sin otros tenants ni cargas de terceros compartiendo el daemon); mitigado parcialmente porque `scheduler` corre bajo `profiles: ["cron"]` — no se levanta en dev salvo pedido explícito (`docker compose --profile cron up -d`). Si el proyecto alguna vez corriera en infraestructura multi-tenant, esta decisión debe revisarse (alternativa: un sidecar con acceso acotado vía un proxy del socket, o volver a Ofelia pese a la duplicación de config).
+
 ## Consecuencias
 
 - El riesgo principal es un import module-level accidental de `sentence_transformers` en el camino batch, que rompería la imagen liviana en runtime. Mitigado por: `_make_local_embedder()` hace el import de forma lazy (dentro de la función, no a nivel de módulo) y falla con mensaje accionable si el extra no está instalado; el pipeline de verificación de build (`scrape --help`, `classify --dry-run`, `import sentence_transformers` debe fallar) queda documentado como check pre-release.
