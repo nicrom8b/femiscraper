@@ -14,7 +14,7 @@ El `docker-compose.yml` SHALL declarar un servicio `ingest-job` con build target
 
 ### Requirement: Scheduler crond en compose con timezone de Jujuy
 
-El `docker-compose.yml` SHALL declarar un servicio `scheduler` (imagen `docker:cli`, profile `cron`, `restart: unless-stopped`) que ejecute `crond` en foreground con `TZ=America/Argentina/Jujuy`, con el socket de Docker y el proyecto montados, y el crontab del repo (`scripts/crontab`) como crontab de root.
+El `docker-compose.yml` SHALL declarar un servicio `scheduler` (profile `cron`, `restart: unless-stopped`) que ejecute `crond` en foreground con `TZ=America/Argentina/Jujuy`, con el socket de Docker y el proyecto montados, y el crontab del repo (`scripts/crontab`) como crontab de root. La imagen SHALL extender `docker:cli` agregando el paquete `tzdata` — la imagen `docker:cli` pelada no lo incluye, por lo que `TZ=` no tiene ningún efecto sin él (validado empíricamente durante la implementación).
 
 #### Scenario: el scheduler interpreta horarios en hora de Jujuy
 - **WHEN** el servicio scheduler está corriendo

@@ -21,10 +21,14 @@ Se descartó exponer un endpoint HTTP (`POST /scrape`) disparado por curl: reimp
 
 ## Impact
 
-- **Modificado**: `docker-compose.yml`, `README.md`, `docs/adr/0001-monolito-modular.md`
+- **Modificado**: `docker-compose.yml`, `Dockerfile`, `README.md`, `ARCHITECTURE.md`, `docs/adr/0001-monolito-modular.md`
 - **Nuevo**: `scripts/crontab`
 - **Sin código Python nuevo** — este change es puramente de infraestructura declarativa
 - **Sin migraciones Alembic**
+- **Hallazgos de implementación no anticipados en el diseño original** (los tres forzaron tocar `Dockerfile`, no solo `docker-compose.yml`):
+  1. La imagen `serve` nunca copiaba `models/` — el stage `classify` de `ingest` habría fallado dentro de `ingest-job` (sin bind mounts) por no encontrar `models/classifier.joblib`. Se agregó `COPY models ./models` al target `serve`.
+  2. `docker:cli` no incluye `tzdata` — `TZ=America/Argentina/Jujuy` no tenía efecto. Se agregó un target `scheduler` (`FROM docker:cli` + `apk add tzdata`) y el compose buildea ese target.
+  3. BusyBox `crond` no soporta la asignación `PROJECT_DIR=` dentro del crontab ni hereda el `working_dir` del contenedor para los jobs — el crontab final inlinea el path absoluto y antepone `cd $PATH &&` en cada línea (ver design.md §1 y §3).
 - **Depende de**: `split-docker-images` (target `serve`) y `add-ingest-command` (subcomando `ingest`)
 - **Seguridad**: montar el socket de Docker le da al contenedor scheduler control total del daemon (equivalente a root en el host). Aceptable en el VPS single-tenant del proyecto; documentado explícitamente en el ADR. El scheduler corre bajo profile `cron` — en dev no se levanta salvo pedido explícito.
 - **Solapamiento**: no requiere protección en el crontab — el advisory lock de `ingest` (change anterior) ya garantiza una sola ingesta a la vez.
