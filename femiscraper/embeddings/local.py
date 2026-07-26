@@ -1,6 +1,9 @@
-from sentence_transformers import SentenceTransformer
-
 from femiscraper.embeddings.embedder import Embedder, _make_name_safe
+
+try:
+    from sentence_transformers import SentenceTransformer
+except ImportError:  # pragma: no cover - extra 'ml' no instalado
+    SentenceTransformer = None  # type: ignore[assignment,misc]
 
 
 class LocalEmbedder(Embedder):
@@ -12,6 +15,11 @@ class LocalEmbedder(Embedder):
         query_prefix: str = "",
         device: str | None = None,
     ) -> None:
+        if SentenceTransformer is None:
+            raise ImportError(
+                "sentence-transformers no está instalado. "
+                "Ejecutá: uv sync --extra ml"
+            )
         self.name = model_id
         self.name_safe = _make_name_safe(model_id)
         self.dim = dim

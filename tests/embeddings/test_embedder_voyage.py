@@ -1,8 +1,9 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-import voyageai.error
-from pydantic import SecretStr
+
+voyageai = pytest.importorskip("voyageai")  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
 
 
 def make_voyage_result(embeddings):

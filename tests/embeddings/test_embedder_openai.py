@@ -1,7 +1,9 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pydantic import SecretStr
+
+openai = pytest.importorskip("openai")  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
 
 
 def make_openai_response(embeddings: list[list[float]]):
@@ -74,7 +76,6 @@ def test_openai_retry_on_rate_limit(openai_embedder, monkeypatch):
     monkeypatch.setattr("femiscraper.embeddings.openai.time.sleep", lambda s: sleep_calls.append(s))
 
     import httpx
-    import openai
 
     mock_response = MagicMock(spec=httpx.Response)
     mock_response.status_code = 429

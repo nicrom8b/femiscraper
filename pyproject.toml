@@ -55,4 +55,6 @@ dev = [
     "pytest-postgresql>=8.0.0",
     "responses>=0.26.0",
     "ruff>=0.15.11",
+    "openai>=2.38.0",
+    "voyageai>=0.3.7",
 ]
