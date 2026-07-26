@@ -4,7 +4,7 @@ Fecha: 2026-05-31
 
 Cliente: OpenCode
 
-Servidor MCP: `femiscraper` via HTTP Streamable en `http://localhost:8000/mcp/`
+Servidor MCP: `femiscraper` via HTTP Streamable en `http://localhost:8001/mcp/`
 
 ## Validacion de tools disponibles
 

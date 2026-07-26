@@ -3,7 +3,7 @@
   "mcp": {
     "femiscraper": {
       "type": "remote",
-      "url": "http://localhost:8000/mcp",
+      "url": "http://localhost:8001/mcp",
       "enabled": true
     }
   }

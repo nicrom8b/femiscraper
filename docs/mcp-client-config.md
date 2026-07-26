@@ -1,13 +1,13 @@
 # Configuracion de clientes MCP
 
-El servidor MCP de femiscraper expone HTTP Streamable en `http://localhost:8000/mcp/` y un healthcheck plain en `http://localhost:8000/health`.
+El servidor MCP de femiscraper expone HTTP Streamable en `http://localhost:8001/mcp/` y un healthcheck plain en `http://localhost:8001/health`.
 
 ## Arranque local
 
 ```bash
 docker compose up -d postgres
 uv run alembic upgrade head
-uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
+uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
 ```
 
 ## Claude Desktop
@@ -17,7 +17,7 @@ uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
   "mcpServers": {
     "femiscraper": {
       "type": "http",
-      "url": "http://localhost:8000/mcp/"
+      "url": "http://localhost:8001/mcp/"
     }
   }
 }
@@ -30,7 +30,7 @@ uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
   "mcp": {
     "femiscraper": {
       "type": "remote",
-      "url": "http://localhost:8000/mcp/"
+      "url": "http://localhost:8001/mcp/"
     }
   }
 }
@@ -43,7 +43,7 @@ uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
   "mcpServers": {
     "femiscraper": {
       "type": "http",
-      "url": "http://localhost:8000/mcp/"
+      "url": "http://localhost:8001/mcp/"
     }
   }
 }

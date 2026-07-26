@@ -45,7 +45,7 @@ uv run python -m femiscraper.main embed                    # usar EMBEDDING_MODE
 uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 
 # 9. Servidor MCP para agentes compatibles
-uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8000
+uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
 
 # 10. Ingesta orquestada: scrape -> classify -> embed en una sola invocación (ideal para cron)
 uv run python -m femiscraper.main ingest --retries 1
@@ -68,7 +68,7 @@ docker compose run --rm app python -m femiscraper.main scrape --fuente eltribuno
 
 # Levantar el servidor MCP con la imagen serve
 docker compose up -d femiscraper-mcp
-curl -f http://localhost:8000/health
+curl -f http://localhost:8001/health
 ```
 
 Para instalar el extra `ml` (`sentence-transformers`) en desarrollo local: `uv sync --extra ml`. Sin el extra, `embed`/`search`/`mcp-serve` fallan con un mensaje accionable en vez de un `ImportError` crudo.
@@ -97,7 +97,7 @@ Al deployar en un servidor nuevo, editar el path absoluto inlineado en `scripts/
 
 ## MCP en Claude Code
 
-Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8000/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`.
+Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8001/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`.
 
 ## Estado actual
 
