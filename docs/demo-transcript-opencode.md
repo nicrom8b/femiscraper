@@ -1,6 +1,6 @@
 # Demo transcript: OpenCode + MCP femiscraper
 
-Fecha: 2026-05-31
+Fecha: 2026-07-26
 
 Cliente: OpenCode
 
@@ -145,6 +145,32 @@ Se verifico que las tools devuelven errores MCP legibles:
 - `buscar_texto(termino="   ")` -> `termino no puede estar vacio`
 - `listar_por_filtros(clasificacion=["inexistente"])` -> `clasificaciones invalidas: {'inexistente'}`
 - `buscar_noticias(fecha_desde="2026-05-01", fecha_hasta="2026-04-01")` -> `fecha_desde no puede ser mayor que fecha_hasta`
+
+
+## Query 5: busqueda semantica sobre Palpala
+
+Usuario: Busca noticias sobre femicidios en Palpala.
+
+Tool call:
+
+```json
+{
+  "tool": "buscar_noticias",
+  "arguments": {
+    "query": "femicidios en Palpala",
+    "top_k": 5
+  }
+}
+```
+
+Resultado resumido:
+
+- No se encontraron casos etiquetados como femicidio en Palpala en el corpus actual.
+- La busqueda semantica retorno articulos policiales de Palpala (robos, amenazas, detenciones) y femicidios de otras localidades (Tamara Fierro, Daniela Mamaní, La Quiaca).
+
+Respuesta del agente:
+
+En las noticias indexadas no hay un caso confirmado como femicidio en Palpala. El corpus policial de Palpala actualmente incluye otros delitos; los femicidios cercanos geograficamente corresponden a otros departamentos.
 
 ## Resultado
 

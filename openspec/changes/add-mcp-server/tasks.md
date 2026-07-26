@@ -124,15 +124,15 @@
 
 ## 17. Milestone — Demo end-to-end con clientes MCP (manual)
 
-- [ ] 17.1 Configurar Claude Desktop con `claude_desktop_config.json` apuntando a `http://localhost:8001/mcp/`
+- [ ] 17.1 [N/A] Configurar Claude Desktop — focus on OpenCode only per user decision
 - [x] 17.2 Configurar OpenCode con el servidor MCP `femiscraper` apuntando a `http://localhost:8001/mcp/`
-- [ ] 17.3 Verificar en ambos clientes que aparecen las 5 tools de `femiscraper`
-- [ ] 17.4 Hacer 3 queries de prueba en Claude Desktop: una de búsqueda semántica ("femicidio en San Pedro 2024"), una de estadísticas ("cuántos femicidios hubo en marzo"), una mixta ("dame las 3 noticias más recientes de Pregón sobre tentativas")
+- [ ] 17.3 [N/A] Verificar en Claude Desktop — focus on OpenCode only per user decision
+- [ ] 17.4 [N/A] Queries de prueba en Claude Desktop — focus on OpenCode only per user decision
 - [x] 17.5 Repetir las 3 queries de prueba en OpenCode para validar interoperabilidad del mismo server MCP
-- [ ] 17.6 Capturar transcripts y guardarlos en `docs/demo-transcript-claude-desktop.md` y `docs/demo-transcript-opencode.md`
+- [x] 17.6 [N/A] Transcript Claude Desktop omitido; transcript OpenCode actualizado en `docs/demo-transcript-opencode.md`
 
 ## 18. Milestone — Cierre en vault Obsidian (manual)
 
-- [ ] 18.1 Actualizar frontmatter de F6 en el vault: `estado: completada`, `horas_reales: <total>`
-- [ ] 18.2 Marcar las tareas a/b/c de `F6 - Servidor MCP.md` como completadas
-- [ ] 18.3 Actualizar la tabla de "Fases del proyecto" en `Trabajo Final - RAG MCP Femicidios Jujuy.md`: F6 ✅
+- [ ] 18.1 [pendiente-outside-repo] Actualizar frontmatter de F6 en el vault: `estado: completada`, `horas_reales: <total>`
+- [ ] 18.2 [pendiente-outside-repo] Marcar las tareas a/b/c de `F6 - Servidor MCP.md` como completadas
+- [ ] 18.3 [pendiente-outside-repo] Actualizar la tabla de "Fases del proyecto" en `Trabajo Final - RAG MCP Femicidios Jujuy.md`: F6 ✅
