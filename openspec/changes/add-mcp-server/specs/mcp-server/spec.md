@@ -2,7 +2,7 @@
 
 ### Requirement: App FastMCP expone el servidor MCP sobre HTTP Streamable
 
-El sistema SHALL exponer un servidor FastMCP en `femiscraper/mcp_server/server.py` instanciado como `mcp = FastMCP("femiscraper", streamable_http_path=settings.MCP_PATH, ...)`. El módulo SHALL exponer además `app = mcp.streamable_http_app()` como app ASGI para uvicorn. El bind SHALL leer `settings.MCP_HOST` y `settings.MCP_PORT` (defaults `0.0.0.0` y `8000`).
+El sistema SHALL exponer un servidor FastMCP en `femiscraper/mcp_server/server.py` instanciado como `mcp = FastMCP("femiscraper", streamable_http_path=settings.MCP_PATH, ...)`. El módulo SHALL exponer además `app = mcp.streamable_http_app()` como app ASGI para uvicorn. El bind SHALL leer `settings.MCP_HOST` y `settings.MCP_PORT` (defaults `0.0.0.0` y **8001** para evitar choque con el chatbot en `8000`).
 
 El app ASGI SHALL ser importable como `femiscraper.mcp_server.server:app` para ser arrancado por uvicorn directamente o vía el subcomando CLI `mcp-serve`.
 
@@ -199,5 +199,5 @@ El sistema SHALL convertir `ValueError` originados en `RAGFilters` o en validaci
 El sistema SHALL registrar una custom HTTP route `GET /health` (fuera del path `/mcp/`) que devuelve `{"status": "ok"}` con status 200 cuando el Retriever está inicializado, o `{"status": "starting"}` con status 503 cuando el lifespan todavía está cargando. Este endpoint NO es un tool MCP; es un endpoint HTTP plain para usar con `docker-compose healthcheck` y clientes externos.
 
 #### Scenario: /health funciona sin sesión MCP
-- **WHEN** se hace `curl http://localhost:8000/health` sin handshake MCP
+- **WHEN** se hace `curl http://localhost:8001/health` sin handshake MCP
 - **THEN** se recibe respuesta JSON 200 o 503 según el estado del Retriever

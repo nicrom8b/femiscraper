@@ -7,7 +7,7 @@ HTTP Streamable es el transport oficial de MCP a partir de la revisión de 2025 
 ## Goals / Non-Goals
 
 **Goals:**
-- App FastMCP que exponga las 5 tools sobre HTTP Streamable, integrable con Claude Desktop y OpenCode apuntando a `http://localhost:8000/mcp/`
+- App FastMCP que exponga las 5 tools sobre HTTP Streamable, integrable con Claude Desktop y OpenCode apuntando a `http://localhost:8001/mcp/`
 - Lifespan que carga el embedder una sola vez al arrancar
 - Pydantic schemas que serialicen consistentemente y siempre incluyan `url` + `fuente` para citation
 - Tests unitarios con el `Client` in-process de FastMCP (no requiere levantar HTTP)
@@ -68,7 +68,7 @@ FastMCP no expone health automáticamente. Se añade una ruta HTTP custom (FastM
 
 ### 9. CLI `mcp-serve` para coherencia, no como entrypoint principal
 
-`uv run femiscraper mcp-serve --port 8000` es equivalente a `uv run uvicorn femiscraper.mcp_server.server:app`. La razón de mantenerlo en la CLI: consistencia con `scrape`, `embed`, `search` (todos accesibles vía `femiscraper <cmd>`), y permite agregar flags específicos del dominio (`--model` para override del embedder) sin pasar por env vars.
+`uv run femiscraper mcp-serve --port 8001` es equivalente a `uv run uvicorn femiscraper.mcp_server.server:app`. La razón de mantenerlo en la CLI: consistencia con `scrape`, `embed`, `search` (todos accesibles vía `femiscraper <cmd>`), y permite agregar flags específicos del dominio (`--model` para override del embedder) sin pasar por env vars.
 
 ### 10. Tests con `Client` in-process de FastMCP
 

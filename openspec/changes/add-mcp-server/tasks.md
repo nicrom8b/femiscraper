@@ -4,7 +4,7 @@
 - [x] 1.2 Crear `tests/mcp_server/__init__.py`, `tests/mcp_server/conftest.py` (esqueleto vacío)
 - [x] 1.3 Agregar deps: `uv add "mcp[cli]" uvicorn`
 - [x] 1.4 Verificar import: `uv run python -c "from mcp.server.fastmcp import FastMCP; print(FastMCP)"`
-- [x] 1.5 Agregar `MCP_HOST`, `MCP_PORT`, `MCP_PATH` a `femiscraper/config.py` con defaults `0.0.0.0` / `8000` / `/mcp`
+- [x] 1.5 Agregar `MCP_HOST`, `MCP_PORT`, `MCP_PATH` a `femiscraper/config.py` con defaults `0.0.0.0` / `8001` / `/mcp`
 - [x] 1.6 Test rápido: `uv run python -c "from femiscraper.config import settings; print(settings.MCP_HOST, settings.MCP_PORT, settings.MCP_PATH)"`
 
 ## 2. Pydantic response schemas
@@ -102,10 +102,10 @@
 
 ## 14. Docker Compose service
 
-- [x] 14.1 Agregar servicio `femiscraper-mcp` en `docker-compose.yml`: build del Dockerfile actual, command `uv run python -m femiscraper.main mcp-serve --host 0.0.0.0 --port 8000`, depends_on postgres healthy, healthcheck `curl -f http://localhost:8000/health` con `start_period: 30s`, ports `8000:8000`, env vars `DB_URL`, `EMBEDDING_MODEL`, `MCP_HOST`, `MCP_PORT`
+- [x] 14.1 Agregar servicio `femiscraper-mcp` en `docker-compose.yml`: build del Dockerfile actual, command `uv run python -m femiscraper.main mcp-serve --host 0.0.0.0 --port 8001`, depends_on postgres healthy, healthcheck `curl -f http://localhost:8001/health` con `start_period: 30s`, ports `8001:8001`, env vars `DB_URL`, `EMBEDDING_MODEL`, `MCP_HOST`, `MCP_PORT`
 - [x] 14.2 Verificar build: `docker compose build femiscraper-mcp`
 - [x] 14.3 Smoke test E2E: `docker compose up -d postgres && docker compose up femiscraper-mcp` — el container queda healthy
-- [x] 14.4 Verificar `/health`: `curl http://localhost:8000/health` — 200 OK
+- [x] 14.4 Verificar `/health`: `curl http://localhost:8001/health` — 200 OK
 - [x] 14.5 Verificar `/mcp`: inicializar sesión MCP HTTP Streamable y llamar `tools/list` con `Mcp-Session-Id` — lista las 5 tools
 
 ## 15. Documentación
@@ -119,13 +119,13 @@
 
 - [x] 16.1 `uv run pytest -v -m "not slow"` — todos passed (esperado: ~225 tests, incluyendo ~25 nuevos del módulo mcp_server)
 - [x] 16.2 `uv run ruff check femiscraper/ tests/` — sin errores
-- [ ] 16.3 `uv run alembic check` — bloqueado por drift preexistente de índice HNSW `idx_noticias_embedding_hnsw` (este change no toca schema)
-- [x] 16.4 Smoke test integrado: `docker compose up -d postgres && docker compose up -d femiscraper-mcp` → `curl http://localhost:8000/health` → 200
+- [x] 16.3 `uv run alembic check` — resuelto en commit `bcbdfbb` (declarar HNSW en ORM).
+- [x] 16.4 Smoke test integrado: `docker compose up -d postgres && docker compose up -d femiscraper-mcp` → `curl http://localhost:8001/health` → 200
 
 ## 17. Milestone — Demo end-to-end con clientes MCP (manual)
 
-- [ ] 17.1 Configurar Claude Desktop con `claude_desktop_config.json` apuntando a `http://localhost:8000/mcp/`
-- [x] 17.2 Configurar OpenCode con el servidor MCP `femiscraper` apuntando a `http://localhost:8000/mcp/`
+- [ ] 17.1 Configurar Claude Desktop con `claude_desktop_config.json` apuntando a `http://localhost:8001/mcp/`
+- [x] 17.2 Configurar OpenCode con el servidor MCP `femiscraper` apuntando a `http://localhost:8001/mcp/`
 - [ ] 17.3 Verificar en ambos clientes que aparecen las 5 tools de `femiscraper`
 - [ ] 17.4 Hacer 3 queries de prueba en Claude Desktop: una de búsqueda semántica ("femicidio en San Pedro 2024"), una de estadísticas ("cuántos femicidios hubo en marzo"), una mixta ("dame las 3 noticias más recientes de Pregón sobre tentativas")
 - [x] 17.5 Repetir las 3 queries de prueba en OpenCode para validar interoperabilidad del mismo server MCP
