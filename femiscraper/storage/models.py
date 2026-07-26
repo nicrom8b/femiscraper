@@ -109,4 +109,11 @@ class Noticia(Base):
         Index("idx_fuente", "fuente"),
         Index("idx_departamento", "departamento"),
         Index("idx_victimas_gin", "victimas", postgresql_using="gin"),
+        Index(
+            "idx_noticias_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_with={"m": 16, "ef_construction": 64},
+        ),
     )
