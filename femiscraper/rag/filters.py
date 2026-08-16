@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 CLASIFICACIONES_VALIDAS: frozenset[str] = frozenset(
-    {"femicidio", "tentativa", "irrelevante", "sin_clasificar"}
+    {"relevante", "irrelevante", "sin_clasificar"}
 )
 
 

@@ -56,13 +56,13 @@ def test_pipeline_procesa_solo_pendientes(db_session, make_raw_article, fake_emb
     repo = NoticiaRepository(db_session)
 
     # femicidio sin embedding → debe procesarse
-    _insert_noticia(db_session, make_raw_article, "https://p-test.com/f1", "femicidio")
+    _insert_noticia(db_session, make_raw_article, "https://p-test.com/f1", "relevante")
     # tentativa sin embedding → debe procesarse
-    _insert_noticia(db_session, make_raw_article, "https://p-test.com/f2", "tentativa")
+    _insert_noticia(db_session, make_raw_article, "https://p-test.com/f2", "relevante")
     # irrelevante sin embedding → no debe procesarse
     _insert_noticia(db_session, make_raw_article, "https://p-test.com/f3", "irrelevante")
     # femicidio ya embebida → no debe procesarse
-    n4 = _insert_noticia(db_session, make_raw_article, "https://p-test.com/f4", "femicidio")
+    n4 = _insert_noticia(db_session, make_raw_article, "https://p-test.com/f4", "relevante")
     if n4:
         repo.guardar_embedding(n4.id, [0.0] * settings.EMBEDDING_DIM, "fake")
 
@@ -78,7 +78,7 @@ def test_pipeline_include_unclassified_agrega_sin_clasificar(db_session, make_ra
     embedder = SafeFakeEmbedder(dim=settings.EMBEDDING_DIM)
     repo = NoticiaRepository(db_session)
 
-    n_femicidio = _insert_noticia(db_session, make_raw_article, "https://p-incl-safe.com/f1", "femicidio")
+    n_femicidio = _insert_noticia(db_session, make_raw_article, "https://p-incl-safe.com/f1", "relevante")
     n_sin_clas = _insert_noticia(db_session, make_raw_article, "https://p-incl-safe.com/f2", "sin_clasificar")
     assert n_femicidio and n_sin_clas
 
@@ -101,7 +101,7 @@ def test_pipeline_idempotente(db_session, make_raw_article):
     embedder = SafeFakeEmbedder(dim=settings.EMBEDDING_DIM)
     repo = NoticiaRepository(db_session)
 
-    n = _insert_noticia(db_session, make_raw_article, "https://p-idem-safe.com/f1", "femicidio")
+    n = _insert_noticia(db_session, make_raw_article, "https://p-idem-safe.com/f1", "relevante")
     assert n is not None
 
     pipeline = EmbeddingPipeline(embedder, repo, batch_size=32)
@@ -121,7 +121,7 @@ def test_pipeline_persiste_embedding_model_y_at(db_session, make_raw_article):
     embedder = SafeFakeEmbedder(dim=settings.EMBEDDING_DIM)
     repo = NoticiaRepository(db_session)
 
-    n = _insert_noticia(db_session, make_raw_article, "https://p-model-safe.com/f1", "femicidio")
+    n = _insert_noticia(db_session, make_raw_article, "https://p-model-safe.com/f1", "relevante")
     assert n is not None
 
     pipeline = EmbeddingPipeline(embedder, repo, batch_size=32)
@@ -149,7 +149,7 @@ def test_pipeline_batch_size_respetado(db_session, make_raw_article, fake_embedd
     repo = NoticiaRepository(db_session)
 
     for i in range(5):
-        _insert_noticia(db_session, make_raw_article, f"https://p-batch.com/f{i}", "femicidio")
+        _insert_noticia(db_session, make_raw_article, f"https://p-batch.com/f{i}", "relevante")
 
     call_count = 0
     original = fake_embedder._encode_documents
@@ -170,7 +170,7 @@ def test_pipeline_batch_size_respetado(db_session, make_raw_article, fake_embedd
 
 def test_pipeline_dim_mismatch_falla_antes_de_invocar_embedder(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    _insert_noticia(db_session, make_raw_article, "https://p-dim.com/f1", "femicidio")
+    _insert_noticia(db_session, make_raw_article, "https://p-dim.com/f1", "relevante")
 
     wrong_dim_embedder = FakeEmbedder(dim=settings.EMBEDDING_DIM + 256)
 
@@ -195,9 +195,9 @@ def test_pipeline_dim_mismatch_falla_antes_de_invocar_embedder(db_session, make_
 def test_pipeline_falla_individual_no_aborta(db_session, make_raw_article, fake_embedder):
     repo = NoticiaRepository(db_session)
 
-    n1 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f1", "femicidio")
-    n2 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f2", "femicidio")
-    n3 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f3", "femicidio")
+    n1 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f1", "relevante")
+    n2 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f2", "relevante")
+    n3 = _insert_noticia(db_session, make_raw_article, "https://p-fail.com/f3", "relevante")
     assert n1 and n2 and n3
 
     target_id = n2.id
@@ -221,7 +221,7 @@ def test_pipeline_falla_embedder_aborta_con_stats_parcial(db_session, make_raw_a
     repo = NoticiaRepository(db_session)
 
     for i in range(5):
-        _insert_noticia(db_session, make_raw_article, f"https://p-abort.com/f{i}", "femicidio")
+        _insert_noticia(db_session, make_raw_article, f"https://p-abort.com/f{i}", "relevante")
 
     call_count = 0
     original = fake_embedder._encode_documents

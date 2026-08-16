@@ -152,7 +152,7 @@ def test_muestrear_fuente_reproducible(db_session, make_raw_article):
 
 def test_pendientes_default_excluye_irrelevantes_y_sin_clasificar(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    fem = _insert_with_clasificacion(db_session, make_raw_article, "pend-fem", "femicidio", 3)
+    fem = _insert_with_clasificacion(db_session, make_raw_article, "pend-fem", "relevante", 3)
     _insert_with_clasificacion(db_session, make_raw_article, "pend-irr", "irrelevante", 2)
     _insert_with_clasificacion(db_session, make_raw_article, "pend-sc", "sin_clasificar", 2)
 
@@ -161,12 +161,12 @@ def test_pendientes_default_excluye_irrelevantes_y_sin_clasificar(db_session, ma
     ids = {n.id for n in result}
     assert {n.id for n in fem}.issubset(ids)
     for n in result:
-        assert n.clasificacion in ("femicidio", "tentativa")
+        assert n.clasificacion == "relevante"
 
 
 def test_pendientes_include_unclassified_agrega_sin_clasificar(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    fem = _insert_with_clasificacion(db_session, make_raw_article, "pend2-fem", "femicidio", 2)
+    fem = _insert_with_clasificacion(db_session, make_raw_article, "pend2-fem", "relevante", 2)
     sc = _insert_with_clasificacion(db_session, make_raw_article, "pend2-sc", "sin_clasificar", 2)
     _insert_with_clasificacion(db_session, make_raw_article, "pend2-irr", "irrelevante", 2)
 
@@ -181,7 +181,7 @@ def test_pendientes_include_unclassified_agrega_sin_clasificar(db_session, make_
 
 def test_pendientes_excluye_noticias_con_embedding(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    noticias = _insert_with_clasificacion(db_session, make_raw_article, "pend3-fem", "femicidio", 3)
+    noticias = _insert_with_clasificacion(db_session, make_raw_article, "pend3-fem", "relevante", 3)
     # Guardar embedding solo en la primera
     vec = _unit_vec(settings.EMBEDDING_DIM)
     repo.guardar_embedding(noticias[0].id, vec, "test-model")
@@ -196,9 +196,9 @@ def test_pendientes_excluye_noticias_con_embedding(db_session, make_raw_article)
 
 def test_pendientes_orden_fecha_desc(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    _insert_with_clasificacion(db_session, make_raw_article, "pend4-a", "femicidio", 1, fecha=date(2025, 1, 1))
-    _insert_with_clasificacion(db_session, make_raw_article, "pend4-b", "femicidio", 1, fecha=date(2025, 6, 1))
-    _insert_with_clasificacion(db_session, make_raw_article, "pend4-c", "femicidio", 1, fecha=date(2025, 12, 1))
+    _insert_with_clasificacion(db_session, make_raw_article, "pend4-a", "relevante", 1, fecha=date(2025, 1, 1))
+    _insert_with_clasificacion(db_session, make_raw_article, "pend4-b", "relevante", 1, fecha=date(2025, 6, 1))
+    _insert_with_clasificacion(db_session, make_raw_article, "pend4-c", "relevante", 1, fecha=date(2025, 12, 1))
 
     fechas = [n.fecha for n in repo.pendientes_de_embedding()]
 
@@ -215,7 +215,7 @@ def test_guardar_embedding_persiste_vector_modelo_y_timestamp(db_session, make_r
 
     repo = NoticiaRepository(db_session)
     _, noticia = repo.guardar(make_raw_article(url="https://emb-test.com/1"))
-    noticia.clasificacion = "femicidio"
+    noticia.clasificacion = "relevante"
     db_session.flush()
 
     vec = _unit_vec(settings.EMBEDDING_DIM)
@@ -235,7 +235,7 @@ def test_guardar_embedding_sobrescribe_existente_actualiza_audit(db_session, mak
 
     repo = NoticiaRepository(db_session)
     _, noticia = repo.guardar(make_raw_article(url="https://emb-test.com/2"))
-    noticia.clasificacion = "femicidio"
+    noticia.clasificacion = "relevante"
     db_session.flush()
 
     vec_a = _unit_vec(settings.EMBEDDING_DIM, 0)
@@ -282,7 +282,7 @@ def test_buscar_por_similitud_retorna_top_k_ordenado(db_session, make_raw_articl
         _insert_with_embedding(
             db_session, make_raw_article,
             f"https://sim-test.com/top-k/{i}",
-            "femicidio",
+            "relevante",
             _unit_vec(dim, i),
         )
 
@@ -297,19 +297,19 @@ def test_buscar_por_similitud_retorna_top_k_ordenado(db_session, make_raw_articl
 
 def test_buscar_por_similitud_filtro_clasificacion(db_session, make_raw_article):
     dim = settings.EMBEDDING_DIM
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fc-fem", "femicidio", _unit_vec(dim, 10))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fc-fem", "relevante", _unit_vec(dim, 10))
     _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fc-irr", "irrelevante", _unit_vec(dim, 11))
 
     repo = NoticiaRepository(db_session)
-    result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=10, filtros={"clasificacion": "femicidio"})
+    result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=10, filtros={"clasificacion": "relevante"})
 
-    assert all(n.clasificacion == "femicidio" for n, _ in result)
+    assert all(n.clasificacion == "relevante" for n, _ in result)
 
 
 def test_buscar_por_similitud_filtro_rango_fechas(db_session, make_raw_article):
     dim = settings.EMBEDDING_DIM
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fr-dentro", "femicidio", _unit_vec(dim, 20), fecha=date(2025, 9, 1))
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fr-fuera", "femicidio", _unit_vec(dim, 21), fecha=date(2024, 1, 1))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fr-dentro", "relevante", _unit_vec(dim, 20), fecha=date(2025, 9, 1))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/fr-fuera", "relevante", _unit_vec(dim, 21), fecha=date(2024, 1, 1))
 
     repo = NoticiaRepository(db_session)
     result = repo.buscar_por_similitud(
@@ -324,12 +324,12 @@ def test_buscar_por_similitud_filtro_rango_fechas(db_session, make_raw_article):
 def test_buscar_por_similitud_excluye_sin_embedding(db_session, make_raw_article):
     dim = settings.EMBEDDING_DIM
     # Con embedding
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/se-con", "femicidio", _unit_vec(dim, 30))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/se-con", "relevante", _unit_vec(dim, 30))
     # Sin embedding
     repo = NoticiaRepository(db_session)
     _, sin_emb = repo.guardar(make_raw_article(url="https://sim-test.com/se-sin"))
     if sin_emb:
-        sin_emb.clasificacion = "femicidio"
+        sin_emb.clasificacion = "relevante"
         db_session.flush()
 
     result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=50)
@@ -340,7 +340,7 @@ def test_buscar_por_similitud_excluye_sin_embedding(db_session, make_raw_article
 def test_buscar_por_similitud_top_k_mayor_que_universo(db_session, make_raw_article):
     dim = settings.EMBEDDING_DIM
     for i in range(3):
-        _insert_with_embedding(db_session, make_raw_article, f"https://sim-test.com/tk/{i}", "femicidio", _unit_vec(dim, 40 + i))
+        _insert_with_embedding(db_session, make_raw_article, f"https://sim-test.com/tk/{i}", "relevante", _unit_vec(dim, 40 + i))
 
     repo = NoticiaRepository(db_session)
     result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=100)
@@ -350,17 +350,17 @@ def test_buscar_por_similitud_top_k_mayor_que_universo(db_session, make_raw_arti
 
 def test_buscar_por_similitud_filtro_clasificacion_lista(db_session, make_raw_article):
     dim = settings.EMBEDDING_DIM
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-fem", "femicidio", _unit_vec(dim, 50))
-    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-ten", "tentativa", _unit_vec(dim, 51))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-fem", "relevante", _unit_vec(dim, 50))
+    _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-ten", "relevante", _unit_vec(dim, 51))
     _insert_with_embedding(db_session, make_raw_article, "https://sim-test.com/lista-irr", "irrelevante", _unit_vec(dim, 52))
 
     repo = NoticiaRepository(db_session)
     result = repo.buscar_por_similitud(
-        _unit_vec(dim, 0), top_k=10, filtros={"clasificacion": ["femicidio", "tentativa"]}
+        _unit_vec(dim, 0), top_k=10, filtros={"clasificacion": ["relevante"]}
     )
 
     assert len(result) >= 2
-    assert all(n.clasificacion in ("femicidio", "tentativa") for n, _ in result)
+    assert all(n.clasificacion == "relevante" for n, _ in result)
 
 
 def test_buscar_por_similitud_filtro_fuente_lista(db_session, make_raw_article):
@@ -368,19 +368,19 @@ def test_buscar_por_similitud_filtro_fuente_lista(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     _, n1 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-tod", fuente="todojujuy"))
     if n1:
-        n1.clasificacion = "femicidio"
+        n1.clasificacion = "relevante"
         db_session.flush()
         repo.guardar_embedding(n1.id, _unit_vec(dim, 60), "test-model")
 
     _, n2 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-pre", fuente="pregon"))
     if n2:
-        n2.clasificacion = "femicidio"
+        n2.clasificacion = "relevante"
         db_session.flush()
         repo.guardar_embedding(n2.id, _unit_vec(dim, 61), "test-model")
 
     _, n3 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-otro", fuente="eltribuno"))
     if n3:
-        n3.clasificacion = "femicidio"
+        n3.clasificacion = "relevante"
         db_session.flush()
         repo.guardar_embedding(n3.id, _unit_vec(dim, 62), "test-model")
 
@@ -438,7 +438,7 @@ def test_agregados_sin_rango(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-1",
         "mcp_ag_desde_fuera",
-        "femicidio",
+        "relevante",
         date(2025, 1, 1),
         "San Pedro",
     )
@@ -447,7 +447,7 @@ def test_agregados_sin_rango(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-2",
         "pregon",
-        "tentativa",
+        "irrelevante",
         date(2025, 2, 1),
         "San Salvador",
     )
@@ -456,8 +456,8 @@ def test_agregados_sin_rango(db_session, make_raw_article):
     result = repo.agregados()
 
     assert result["total"] >= 2
-    assert result["por_clasificacion"]["femicidio"] >= 1
-    assert result["por_clasificacion"]["tentativa"] >= 1
+    assert result["por_clasificacion"]["relevante"] >= 1
+    assert result["por_clasificacion"]["irrelevante"] >= 1
     assert result["por_fuente"]["pregon"] >= 2
     assert result["por_departamento"]["San Pedro"] >= 1
 
@@ -468,7 +468,7 @@ def test_agregados_con_fecha_desde(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-desde-fuera",
         "pregon",
-        "femicidio",
+        "relevante",
         date(2024, 12, 31),
     )
     _insert_for_mcp(
@@ -476,7 +476,7 @@ def test_agregados_con_fecha_desde(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-desde-dentro",
         "mcp_ag_desde_dentro",
-        "tentativa",
+        "relevante",
         date(2025, 1, 1),
     )
     repo = NoticiaRepository(db_session)
@@ -493,7 +493,7 @@ def test_agregados_con_rango_completo(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-rango-dentro",
         "mcp_ag_rango_dentro",
-        "femicidio",
+        "relevante",
         date(2025, 6, 1),
     )
     _insert_for_mcp(
@@ -501,7 +501,7 @@ def test_agregados_con_rango_completo(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/ag-rango-fuera",
         "mcp_ag_rango_fuera",
-        "tentativa",
+        "relevante",
         date(2026, 1, 1),
     )
     repo = NoticiaRepository(db_session)
@@ -535,7 +535,7 @@ def test_listar_por_filtros_fuente(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-fuente-1",
         "pregon",
-        "femicidio",
+        "relevante",
         date(2025, 1, 1),
     )
     _insert_for_mcp(
@@ -543,7 +543,7 @@ def test_listar_por_filtros_fuente(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-fuente-2",
         "todojujuy",
-        "femicidio",
+        "relevante",
         date(2025, 1, 1),
     )
     repo = NoticiaRepository(db_session)
@@ -560,7 +560,7 @@ def test_listar_por_filtros_combinado(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-combo-ok",
         "todojujuy",
-        "femicidio",
+        "relevante",
         date(2025, 6, 1),
     )
     _insert_for_mcp(
@@ -568,20 +568,20 @@ def test_listar_por_filtros_combinado(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-combo-fuente",
         "pregon",
-        "femicidio",
+        "relevante",
         date(2025, 6, 1),
     )
     repo = NoticiaRepository(db_session)
 
     result = repo.listar_por_filtros(
         fuente="todojujuy",
-        clasificacion=["femicidio"],
+        clasificacion=["relevante"],
         fecha_desde=date(2025, 1, 1),
     )
 
     assert result
     assert all(n.fuente == "todojujuy" for n in result)
-    assert all(n.clasificacion == "femicidio" for n in result)
+    assert all(n.clasificacion == "relevante" for n in result)
     assert all(n.fecha >= date(2025, 1, 1) for n in result)
 
 
@@ -592,7 +592,7 @@ def test_listar_por_filtros_limit_aplicado(db_session, make_raw_article):
             make_raw_article,
             f"https://mcp-test.com/list-limit-{i}",
             "pregon",
-            "femicidio",
+            "relevante",
             date(2025, 1, 1),
         )
     repo = NoticiaRepository(db_session)
@@ -608,7 +608,7 @@ def test_listar_por_filtros_orden_fecha_desc(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-order-old",
         "pregon",
-        "femicidio",
+        "relevante",
         date(2025, 1, 1),
     )
     _insert_for_mcp(
@@ -616,7 +616,7 @@ def test_listar_por_filtros_orden_fecha_desc(db_session, make_raw_article):
         make_raw_article,
         "https://mcp-test.com/list-order-new",
         "pregon",
-        "femicidio",
+        "relevante",
         date(2025, 12, 1),
     )
     repo = NoticiaRepository(db_session)

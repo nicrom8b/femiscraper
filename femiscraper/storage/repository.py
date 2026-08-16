@@ -94,7 +94,7 @@ class NoticiaRepository:
     # --- F4: embeddings ---
 
     def pendientes_de_embedding(self, include_unclassified: bool = False) -> Iterator[Noticia]:
-        clasificaciones = ["femicidio", "tentativa"]
+        clasificaciones = ["relevante"]
         if include_unclassified:
             clasificaciones.append("sin_clasificar")
         yield from self._session.scalars(
@@ -208,7 +208,7 @@ class NoticiaRepository:
         return list(
             self._session.scalars(
                 select(Noticia).where(
-                    Noticia.clasificacion.in_(["femicidio", "tentativa"])
+                    Noticia.tipo_caso.in_(["femicidio", "tentativa"])
                 )
             )
         )

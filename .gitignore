@@ -10,6 +10,7 @@ __pycache__/
 .DS_Store
 data/snapshots/
 dataset_labels.csv
+dataset_labels_binario.csv
 notebooks/cache/
 backups/
 models/*.joblib

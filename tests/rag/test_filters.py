@@ -12,12 +12,12 @@ def test_fecha_desde_mayor_que_hasta_lanza_error():
 
 def test_clasificacion_invalida_lanza_error():
     with pytest.raises(ValueError, match="clasificaciones invalidas"):
-        RAGFilters(clasificacion=["femicidio", "foo"])
+        RAGFilters(clasificacion=["relevante", "foo"])
 
 
 def test_clasificaciones_validas_no_lanza_error():
-    f = RAGFilters(clasificacion=["femicidio", "tentativa"])
-    assert list(f.clasificacion) == ["femicidio", "tentativa"]
+    f = RAGFilters(clasificacion=["relevante", "irrelevante"])
+    assert list(f.clasificacion) == ["relevante", "irrelevante"]
 
 
 def test_to_repo_dict_con_valores():

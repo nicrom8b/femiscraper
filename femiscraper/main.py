@@ -332,13 +332,15 @@ def cmd_train(args: argparse.Namespace) -> None:
         print(f"ERROR: dataset no encontrado: {csv_path}", file=sys.stderr)
         sys.exit(1)
 
-    trainer = ClassifierTrainer(csv_path)
+    trainer = ClassifierTrainer(csv_path, label_col=getattr(args, "label_col", "etiqueta"))
     metrics = trainer.train(args.output)
 
     print("=== Cross-Validation Results ===")
     print(f"F1 macro:          {metrics['f1_macro']:.4f}")
     print(f"Precision macro:   {metrics['precision_macro']:.4f}")
     print(f"Recall macro:      {metrics['recall_macro']:.4f}")
+    if "f1_relevante" in metrics:
+        print(f"F1 relevante:      {metrics['f1_relevante']:.4f}")
     print()
     for i, (f1, p, r) in enumerate(zip(
         metrics["f1_macro_per_fold"],
@@ -347,8 +349,12 @@ def cmd_train(args: argparse.Namespace) -> None:
     )):
         print(f"  Fold {i+1}: F1={f1:.4f}  P={p:.4f}  R={r:.4f}")
 
-    if metrics["f1_macro"] < 0.80:
-        print(f"\n[WARN] F1 macro {metrics['f1_macro']:.3f} < 0.80 — criterio del TF no alcanzado")
+    # En esquema binario el criterio del TF es F1(relevante) >= 0.80; si no,
+    # se usa F1 macro como referencia general.
+    metrica_clave = metrics.get("f1_relevante", metrics["f1_macro"])
+    nombre = "F1 relevante" if "f1_relevante" in metrics else "F1 macro"
+    if metrica_clave < 0.80:
+        print(f"\n[WARN] {nombre} {metrica_clave:.3f} < 0.80 — criterio del TF no alcanzado")
 
     print(f"\nModelo guardado en: {args.output}")
 
@@ -477,6 +483,7 @@ def main() -> None:
 
     p_train = sub.add_parser("train", help="Entrenar clasificador TF-IDF + LR")
     p_train.add_argument("--csv", default="dataset_labels.csv", help="Dataset CSV de entrada (default: %(default)s)")
+    p_train.add_argument("--label-col", default="etiqueta", dest="label_col", help="Columna de etiqueta a usar (default: %(default)s; para binario: 'Clasificador Binario')")
     p_train.add_argument("--output", default="models/classifier.joblib", help="Modelo de salida (default: %(default)s)")
     p_train.add_argument("--cv", type=int, default=5, help="Folds de cross-validation (default: %(default)s)")
     p_train.set_defaults(func=cmd_train)

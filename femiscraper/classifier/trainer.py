@@ -6,13 +6,15 @@ from pathlib import Path
 import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score, make_scorer
 from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.pipeline import Pipeline
 
 
 class ClassifierTrainer:
-    def __init__(self, csv_path: str | Path) -> None:
+    def __init__(self, csv_path: str | Path, label_col: str = "etiqueta") -> None:
         self.csv_path = Path(csv_path)
+        self.label_col = label_col
 
     def load_dataset(self) -> tuple[list[str], list[str]]:
         X: list[str] = []
@@ -22,7 +24,7 @@ class ClassifierTrainer:
             for row in reader:
                 texto = f"{row['titulo']} {row['contenido']}"
                 X.append(texto)
-                y.append(row["etiqueta"])
+                y.append(row[self.label_col])
         return X, y
 
     def build_pipeline(self) -> Pipeline:
@@ -43,7 +45,14 @@ class ClassifierTrainer:
         self, pipeline: Pipeline, X: list[str], y: list[str], cv: int = 5
     ) -> dict:
         skf = StratifiedKFold(n_splits=cv, shuffle=True, random_state=42)
-        scoring = ["f1_macro", "precision_macro", "recall_macro"]
+        scoring: dict[str, object] = {
+            "f1_macro": "f1_macro",
+            "precision_macro": "precision_macro",
+            "recall_macro": "recall_macro",
+        }
+        # En esquema binario, el criterio del TF es F1 de la clase `relevante`
+        if "relevante" in set(y):
+            scoring["f1_relevante"] = make_scorer(f1_score, pos_label="relevante")
         results = cross_validate(
             pipeline, X, y, cv=skf, scoring=scoring, return_train_score=False
         )

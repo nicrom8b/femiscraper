@@ -37,11 +37,10 @@ class Noticia(Base):
     fecha = Column(Date, nullable=False)
     fecha_scraping = Column(DateTime(timezone=True), server_default=func.now())
 
-    # Clasificación (F3)
+    # Clasificación (F3) — esquema binario de relevancia temática (migración 0004)
     clasificacion = Column(
         SAEnum(
-            "femicidio",
-            "tentativa",
+            "relevante",
             "irrelevante",
             "sin_clasificar",
             name="clasificacion_enum",
@@ -50,6 +49,16 @@ class Noticia(Base):
         default="sin_clasificar",
     )
     score_clasificacion = Column(Float, nullable=True)
+    # Capa 2: granularidad del esquema ternario original (nullable)
+    tipo_caso = Column(
+        SAEnum(
+            "femicidio",
+            "tentativa",
+            "contexto",
+            name="tipo_caso_enum",
+        ),
+        nullable=True,
+    )
 
     # Entidades NER (F3)
     victimas = Column(JSONB, nullable=True)

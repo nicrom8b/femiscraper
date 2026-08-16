@@ -14,7 +14,7 @@ def make_noticia():
             "fecha": date(2025, 5, 1),
             "url": "https://example.com/noticia",
             "contenido": "Contenido de prueba sobre San Pedro",
-            "clasificacion": "femicidio",
+            "clasificacion": "relevante",
             "departamento": "San Pedro",
             "score_clasificacion": 0.95,
             "victimas": [{"nombre": "A"}],

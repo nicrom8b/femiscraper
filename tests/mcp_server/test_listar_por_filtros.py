@@ -67,10 +67,10 @@ def test_listar_por_filtros_combinado(monkeypatch, make_noticia):
     monkeypatch.setattr(server.state, "session_factory", fake_session_factory)
     monkeypatch.setattr(server, "NoticiaRepository", FakeRepo)
 
-    result = asyncio.run(server.listar_por_filtros(fuente="pregon", clasificacion=["femicidio"]))
+    result = asyncio.run(server.listar_por_filtros(fuente="pregon", clasificacion=["relevante"]))
 
     assert result.docs[0].fuente == "pregon"
-    assert result.docs[0].clasificacion == "femicidio"
+    assert result.docs[0].clasificacion == "relevante"
 
 
 def test_listar_por_filtros_clasificacion_invalida(monkeypatch):

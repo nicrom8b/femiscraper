@@ -8,7 +8,7 @@ from tests.mcp_server.conftest import fake_session_factory
 class FakeRepo:
     data = {
         "total": 2,
-        "por_clasificacion": {"femicidio": 1, "tentativa": 1},
+        "por_clasificacion": {"relevante": 1, "irrelevante": 1},
         "por_fuente": {"pregon": 2},
         "por_departamento": {"San Pedro": 2},
     }
@@ -25,7 +25,7 @@ class FakeRepo:
 def test_estadisticas_sin_filtros(monkeypatch):
     FakeRepo.data = {
         "total": 2,
-        "por_clasificacion": {"femicidio": 1, "tentativa": 1},
+        "por_clasificacion": {"relevante": 1, "irrelevante": 1},
         "por_fuente": {"pregon": 2},
         "por_departamento": {"San Pedro": 2},
     }
@@ -35,7 +35,7 @@ def test_estadisticas_sin_filtros(monkeypatch):
     result = asyncio.run(server.estadisticas())
 
     assert result.total == 2
-    assert result.por_clasificacion["femicidio"] == 1
+    assert result.por_clasificacion["relevante"] == 1
 
 
 def test_estadisticas_con_fecha_desde(monkeypatch):

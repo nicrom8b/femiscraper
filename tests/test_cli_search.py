@@ -99,14 +99,14 @@ def test_propaga_filtros(mock_build):
     code, _, _ = _run_cli(
         "search", "x",
         "--fuente", "pregon",
-        "--clasificacion", "femicidio",
+        "--clasificacion", "relevante",
         "--fecha-desde", "2025-01-01",
     )
 
     assert code == 0
     f = captured[0]
     assert list(f.fuente) == ["pregon"]
-    assert list(f.clasificacion) == ["femicidio"]
+    assert list(f.clasificacion) == ["relevante"]
     assert f.fecha_desde == date(2025, 1, 1)
 
 
