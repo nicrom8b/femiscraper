@@ -50,6 +50,9 @@ services:
     ports:
       - "8001:8001"
     command: ["--no-sync", "python", "-m", "femiscraper.main", "mcp-serve", "--host", "0.0.0.0", "--port", "8001"]
+    networks:
+      - default
+      - siempre_vivas_net
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8001/health"]
       interval: 10s
@@ -87,6 +90,10 @@ services:
     working_dir: ${PWD}
     profiles: ["cron"]
     command: ["crond", "-f", "-l", "2"]
+
+networks:
+  siempre_vivas_net:
+    external: true
 
 volumes:
   postgres_data:
