@@ -1,0 +1,86 @@
+# Tasks — add-tipo-caso-classifier
+
+## 1. Datasets de la capa 2
+
+- [ ] 1.1 Exportar desde la DB las noticias con `tipo_caso IS NOT NULL` a `dataset_tipo_caso.csv` (columnas: `id`, `fuente`, `fecha`, `url`, `titulo`, `contenido`, `tipo_caso`, `notas`)
+- [ ] 1.2 Verificar la distribución exportada: 24 `femicidio` / 21 `tentativa` / 28 `contexto` = 73 filas
+- [ ] 1.3 Verificar que las 3 VG de Palpalá (ids 225, 2426, 2044) estén incluidas — no venían del CSV de capa 1
+- [ ] 1.4 **A2**: actualizar `etiqueta` a `contexto` en las 27 filas de `dataset_labels_binario.csv` que dicen `irrelevante` con `Clasificador Binario = relevante`
+- [ ] 1.5 Verificar coherencia final del CSV binario: `etiqueta != 'irrelevante'` ⟺ `Clasificador Binario == 'relevante'`, sin excepciones
+- [ ] 1.6 Commitear ambos CSV (son artefactos citables en F9)
+
+## 2. Migración 0005 — score_tipo_caso
+
+- [ ] 2.1 Test en `tests/storage/`: `Noticia` acepta `score_tipo_caso` nullable con default `None`
+- [ ] 2.2 Correr — debe fallar
+- [ ] 2.3 Agregar la columna a `femiscraper/storage/models.py`
+- [ ] 2.4 Generar la migración con `alembic revision --autogenerate -m "score_tipo_caso"` y revisar el archivo generado
+- [ ] 2.5 Aplicar `alembic upgrade head`, verificar `alembic check` en sync, y probar `downgrade -1` + `upgrade head`
+- [ ] 2.6 Verificar que las 73 filas manuales quedaron con `score_tipo_caso = NULL`
+- [ ] 2.7 Correr — verdes
+
+## 3. SubclassifierTrainer
+
+- [ ] 3.1 Tests en `tests/classifier/test_subclassifier.py` con CSV sintético de 3 clases: carga el dataset, construye el pipeline, entrena y persiste el artefacto
+- [ ] 3.2 Test: dataset sin ejemplos de una de las 3 clases → error que nombra la clase ausente
+- [ ] 3.3 Test: dataset con una clase fuera del enum → error explícito
+- [ ] 3.4 Correr — fallan por módulo inexistente
+- [ ] 3.5 Implementar `SubclassifierTrainer` en `femiscraper/classifier/subclassifier.py` (TF-IDF 1-2 gramas + LogReg balanced, mismo pipeline que capa 1)
+- [ ] 3.6 Correr — verdes
+
+## 4. Subclassifier con abstención
+
+- [ ] 4.1 Tests: probabilidad máxima ≥ umbral → asigna clase y score; probabilidad máxima < umbral → `None` con score; `umbral=0.0` → argmax puro
+- [ ] 4.2 Correr — fallan
+- [ ] 4.3 Implementar `Subclassifier.predict()` devolviendo `tuple[str | None, float]`
+- [ ] 4.4 Correr — verdes
+- [ ] 4.5 `ruff check` — sin errores
+
+## 5. Evaluación y calibración del umbral
+
+- [ ] 5.1 Tests de las métricas: cobertura, precisión por clase sobre no-abstenidas, matriz de confusión 3×3, F1 macro con dispersión entre folds
+- [ ] 5.2 Correr — fallan
+- [ ] 5.3 Implementar la evaluación reutilizando la maquinaria de `femiscraper/classifier/calibracion.py`, adaptada a multiclase
+- [ ] 5.4 Implementar la calibración del umbral en fold interno (piso de precisión ≥ 0.90 por clase, maximizando cobertura), medida en fold externo
+- [ ] 5.5 Correr — verdes
+
+## 6. Entrenar y evaluar sobre datos reales
+
+- [ ] 6.1 Entrenar sobre `dataset_tipo_caso.csv` y generar `docs/subclasificador-tipo-caso.md` con las métricas
+- [ ] 6.2 Registrar la matriz de confusión, con foco en la confusión `femicidio` ↔ `tentativa`
+- [ ] 6.3 **Punto de decisión:** si no se alcanza precisión ≥ 0.90 por clase con cobertura útil, documentar el resultado negativo y detener el change acá — la capa 2 queda manual y se registra la limitación para F9 (ver design, Decisión 3)
+- [ ] 6.4 Fijar `UMBRAL_TIPO_CASO` con el valor calibrado y documentar la elección
+
+## 7. Batch + repository
+
+- [ ] 7.1 Tests del repository: cola de candidatos (`relevante AND tipo_caso IS NULL`), cola de revisión (`tipo_caso IS NULL AND score_tipo_caso IS NOT NULL` ordenada desc)
+- [ ] 7.2 Test: las noticias con `tipo_caso` ya asignado nunca se sobrescriben
+- [ ] 7.3 Test: ninguna noticia `irrelevante` recibe `tipo_caso`
+- [ ] 7.4 Correr — fallan
+- [ ] 7.5 Implementar los métodos en `femiscraper/storage/repository.py` y `subclassify_pending()` en el módulo batch
+- [ ] 7.6 Correr — verdes
+
+## 8. CLI
+
+- [ ] 8.1 Tests en `tests/test_cli_*`: `subclassify --help` lista los flags; `--dry-run` no escribe; modelo ausente → exit 1 con mensaje accionable; resumen incluye abstenciones
+- [ ] 8.2 Test: `train` sin flag de capa 2 mantiene el comportamiento binario actual
+- [ ] 8.3 Correr — fallan
+- [ ] 8.4 Implementar el subcomando `subclassify` y el flag de esquema en `train`
+- [ ] 8.5 Correr — verdes
+
+## 9. Corrida de producción
+
+- [ ] 9.1 `subclassify --dry-run` sobre las 616 candidatas y revisar la distribución propuesta
+- [ ] 9.2 Revisar a mano una muestra de ~20 asignaciones antes de escribir
+- [ ] 9.3 Correr `subclassify` y registrar cobertura obtenida y abstenciones
+- [ ] 9.4 Verificar la invariante: `SELECT count(*) FROM noticias WHERE tipo_caso IS NOT NULL AND clasificacion <> 'relevante'` = 0
+- [ ] 9.5 Verificar que las 73 manuales siguen intactas
+- [ ] 9.6 Registrar el nuevo total de `femicidios_confirmados()` para D1
+
+## 10. Documentación y cierre
+
+- [ ] 10.1 Actualizar `CLAUDE.md`: comandos de entrenamiento y sub-clasificación de la capa 2
+- [ ] 10.2 Actualizar `ARCHITECTURE.md` con el esquema de dos capas completo
+- [ ] 10.3 Actualizar el vault: F3b (resultados de la capa 2) y el plan de pasos (D1 desbloqueado)
+- [ ] 10.4 Suite completa verde + `ruff check` + `alembic check`
+- [ ] 10.5 `docker compose build` y validación del subcomando en la imagen `serve`
