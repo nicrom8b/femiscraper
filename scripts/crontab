@@ -8,5 +8,5 @@
 # Al deployar: reemplazar el path de abajo por el path absoluto del proyecto
 # EN EL HOST — debe coincidir con el mount ${PWD} del servicio scheduler
 # (ver design.md de openspec/changes/add-ingest-scheduler §2).
-0 6  * * * cd /Users/jriera/code/tf/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
-0 13 * * * cd /Users/jriera/code/tf/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
+0 6  * * * cd /home/nicro/code/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
+0 13 * * * cd /home/nicro/code/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
