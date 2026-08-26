@@ -21,12 +21,12 @@
 
 ## 3. SubclassifierTrainer
 
-- [ ] 3.1 Tests en `tests/classifier/test_subclassifier.py` con CSV sintético de 3 clases: carga el dataset, construye el pipeline, entrena y persiste el artefacto
-- [ ] 3.2 Test: dataset sin ejemplos de una de las 3 clases → error que nombra la clase ausente
-- [ ] 3.3 Test: dataset con una clase fuera del enum → error explícito
-- [ ] 3.4 Correr — fallan por módulo inexistente
-- [ ] 3.5 Implementar `SubclassifierTrainer` en `femiscraper/classifier/subclassifier.py` (TF-IDF 1-2 gramas + LogReg balanced, mismo pipeline que capa 1)
-- [ ] 3.6 Correr — verdes
+- [x] 3.1 Tests en `tests/classifier/test_subclassifier.py` con CSV sintético de 3 clases: carga el dataset, construye el pipeline, entrena y persiste el artefacto
+- [x] 3.2 Test: dataset sin ejemplos de una de las 3 clases → error que nombra la clase ausente
+- [x] 3.3 Test: dataset con una clase fuera del enum → error explícito
+- [x] 3.4 Correr — fallan por módulo inexistente
+- [x] 3.5 Implementar `SubclassifierTrainer` en `femiscraper/classifier/subclassifier.py` (TF-IDF 1-2 gramas + LogReg balanced, mismo pipeline que capa 1)
+- [x] 3.6 Correr — verdes
 
 ## 4. Subclassifier con abstención
 
