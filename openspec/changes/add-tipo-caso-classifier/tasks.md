@@ -30,19 +30,19 @@
 
 ## 4. Subclassifier con abstención
 
-- [ ] 4.1 Tests: probabilidad máxima ≥ umbral → asigna clase y score; probabilidad máxima < umbral → `None` con score; `umbral=0.0` → argmax puro
-- [ ] 4.2 Correr — fallan
-- [ ] 4.3 Implementar `Subclassifier.predict()` devolviendo `tuple[str | None, float]`
-- [ ] 4.4 Correr — verdes
-- [ ] 4.5 `ruff check` — sin errores
+- [x] 4.1 Tests: probabilidad máxima ≥ umbral → asigna clase y score; probabilidad máxima < umbral → `None` con score; `umbral=0.0` → argmax puro
+- [x] 4.2 Correr — fallan
+- [x] 4.3 Implementar `Subclassifier.predict()` devolviendo `tuple[str | None, float]`
+- [x] 4.4 Correr — verdes
+- [x] 4.5 `ruff check` — sin errores
 
 ## 5. Evaluación y calibración del umbral
 
-- [ ] 5.1 Tests de las métricas: cobertura, precisión por clase sobre no-abstenidas, matriz de confusión 3×3, F1 macro con dispersión entre folds
-- [ ] 5.2 Correr — fallan
-- [ ] 5.3 Implementar la evaluación reutilizando la maquinaria de `femiscraper/classifier/calibracion.py`, adaptada a multiclase
-- [ ] 5.4 Implementar la calibración del umbral en fold interno (piso de precisión ≥ 0.90 por clase, maximizando cobertura), medida en fold externo
-- [ ] 5.5 Correr — verdes
+- [x] 5.1 Tests de las métricas: cobertura, precisión por clase sobre no-abstenidas, matriz de confusión 3×3, F1 macro con dispersión entre folds
+- [x] 5.2 Correr — fallan
+- [x] 5.3 Implementar la evaluación reutilizando la maquinaria de `femiscraper/classifier/calibracion.py`, adaptada a multiclase
+- [x] 5.4 Implementar la calibración del umbral en fold interno (piso de precisión ≥ 0.90 por clase, maximizando cobertura), medida en fold externo
+- [x] 5.5 Correr — verdes
 
 ## 6. Entrenar y evaluar sobre datos reales
 
