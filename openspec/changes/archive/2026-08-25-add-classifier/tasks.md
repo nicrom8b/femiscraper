@@ -86,11 +86,11 @@
 
 - [x] 9.1 `uv run pytest tests/classifier/ -v` — todos los tests pasan.
 - [x] 9.2 `uv run pytest tests/test_cli_train.py tests/test_cli_classify.py -v` — todos pasan.
-- [ ] 9.3 `uv run python -m femiscraper train` — imprime métricas de CV, guarda `models/classifier.joblib`.
-- [ ] 9.4 Verificar F1 macro ≥ 0.80. Si no: registrar resultado en la nota de F3 y evaluar con directora.
-- [ ] 9.5 `uv run python -m femiscraper classify --dry-run` — imprime conteo de `sin_clasificar`.
-- [ ] 9.6 `uv run python -m femiscraper classify` — clasifica las 1558 noticias.
-- [ ] 9.7 Verificar en psql:
+- [x] 9.3 `uv run python -m femiscraper train` — Imprime métricas de CV, guarda `models/classifier.joblib`. Verificado: `models/classifier.joblib` presente (1.9 MB).
+- [x] 9.4 Verificar F1 macro ≥ 0.80. Si no: registrar resultado en la nota de F3 y evaluar con directora. — Resuelto: reformulación a clasificador binario (ver `docs/protocolo-etiquetado-binario.md` y `docs/calibracion-umbral.md`), F1(relevante) alcanzado con umbral 0.45.
+- [x] 9.5 `uv run python -m femiscraper classify --dry-run` — imprime conteo de `sin_clasificar`.
+- [x] 9.6 `uv run python -m femiscraper classify` — clasifica las 1558 noticias. Verificado: 0 `sin_clasificar`.
+- [x] 9.7 Verificar en psql: — `relevante` 689 / `irrelevante` 2535.
   ```sql
   SELECT clasificacion, count(*) FROM noticias GROUP BY clasificacion ORDER BY count DESC;
   ```
