@@ -7,7 +7,7 @@ import joblib
 import pytest
 from sklearn.pipeline import Pipeline
 
-from femiscraper.classifier.subclassifier import SubclassifierTrainer
+from femiscraper.classifier.subclassifier import Subclassifier, SubclassifierTrainer
 
 CLASES_VALIDAS = {"femicidio", "tentativa", "contexto"}
 
@@ -97,3 +97,53 @@ def test_dataset_con_clase_fuera_del_enum_levanta_error(tmp_path):
     trainer = SubclassifierTrainer(csv_path)
     with pytest.raises(ValueError, match="otra"):
         trainer.load_dataset()
+
+
+# --- Subclassifier con abstención ---
+
+
+@pytest.fixture
+def subclassifier_model(tmp_path, synthetic_tipo_caso_csv):
+    output = tmp_path / "subclassifier.joblib"
+    SubclassifierTrainer(synthetic_tipo_caso_csv).train(output)
+    return output
+
+
+def test_predict_asigna_clase_cuando_probabilidad_alcanza_umbral(
+    subclassifier_model, tmp_path
+):
+    clf = Subclassifier(subclassifier_model, umbral=0.0)
+    texto_femicidio = ["una mujer fue asesinada por su pareja en Jujuy"]
+    resultado, score = clf.predict(texto_femicidio)[0]
+    assert resultado in CLASES_VALIDAS
+    assert resultado is not None
+    assert 0.0 <= score <= 1.0
+
+
+def test_predict_abstiene_cuando_probabilidad_no_alcanza_umbral(
+    subclassifier_model, tmp_path
+):
+    clf = Subclassifier(subclassifier_model, umbral=0.99)
+    texto = ["contenido de prueba sin senal clara de ninguna clase"]
+    resultado, score = clf.predict([texto[0]])[0]
+    assert resultado is None
+    assert 0.0 <= score <= 1.0
+
+
+def test_predict_umbral_cero_hace_argmax(subclassifier_model, tmp_path):
+    clf = Subclassifier(subclassifier_model, umbral=0.0)
+    resultados = clf.predict(["una mujer fue asesinada", "marcha Ni Una Menos"])
+    assert len(resultados) == 2
+    for clase, score in resultados:
+        assert clase in CLASES_VALIDAS
+        assert 0.0 <= score <= 1.0
+
+
+def test_predict_lista_vacia_retorna_vacia(subclassifier_model, tmp_path):
+    clf = Subclassifier(subclassifier_model, umbral=0.0)
+    assert clf.predict([]) == []
+
+
+def test_predictor_modelo_no_existe_lanza_error(tmp_path):
+    with pytest.raises(FileNotFoundError, match="tipo-caso"):
+        Subclassifier(tmp_path / "no-existe.joblib")

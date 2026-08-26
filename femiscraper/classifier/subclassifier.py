@@ -75,3 +75,38 @@ class SubclassifierTrainer:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(pipeline, output_path)
         return pipeline
+
+
+class Subclassifier:
+    """Predice `tipo_caso` con abstención por confianza (capa 2).
+
+    Si la probabilidad máxima no alcanza `umbral`, devuelve `None` en lugar
+    de forzar una etiqueta. El score (probabilidad máxima) se registra igual
+    para ordenar la cola de revisión manual (spec tipo-caso, art. 2).
+    """
+
+    def __init__(self, model_path: str | Path, umbral: float = UMBRAL_TIPO_CASO) -> None:
+        model_path = Path(model_path)
+        if not model_path.exists():
+            raise FileNotFoundError(
+                f"Modelo de capa 2 no encontrado: {model_path}. "
+                "Ejecutá `uv run python -m femiscraper train --esquema tipo-caso` "
+                "para generarlo."
+            )
+        self._pipeline = joblib.load(model_path)
+        self._umbral = umbral
+
+    def predict(self, textos: list[str]) -> list[tuple[str | None, float]]:
+        if not textos:
+            return []
+        probs = self._pipeline.predict_proba(textos)
+        classes = [str(c) for c in self._pipeline.classes_]
+        results: list[tuple[str | None, float]] = []
+        for prob_row in probs:
+            idx = int(prob_row.argmax())
+            score = float(prob_row[idx])
+            if score >= self._umbral:
+                results.append((classes[idx], score))
+            else:
+                results.append((None, score))
+        return results
