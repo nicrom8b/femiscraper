@@ -46,10 +46,10 @@
 
 ## 6. Entrenar y evaluar sobre datos reales
 
-- [ ] 6.1 Entrenar sobre `dataset_tipo_caso.csv` y generar `docs/subclasificador-tipo-caso.md` con las métricas
-- [ ] 6.2 Registrar la matriz de confusión, con foco en la confusión `femicidio` ↔ `tentativa`
-- [ ] 6.3 **Punto de decisión:** si no se alcanza precisión ≥ 0.90 por clase con cobertura útil, documentar el resultado negativo y detener el change acá — la capa 2 queda manual y se registra la limitación para F9 (ver design, Decisión 3)
-- [ ] 6.4 Fijar `UMBRAL_TIPO_CASO` con el valor calibrado y documentar la elección
+- [x] 6.1 Entrenar sobre `dataset_tipo_caso.csv` y generar `docs/subclasificador-tipo-caso.md` con las métricas
+- [x] 6.2 Registrar la matriz de confusión, con foco en la confusión `femicidio` ↔ `tentativa`
+- [x] 6.3 **Punto de decisión:** si no se alcanza precisión ≥ 0.90 por clase con cobertura útil, documentar el resultado negativo y detener el change acá — la capa 2 queda manual y se registra la limitación para F9 (ver design, Decisión 3) — **DECIDIDO 2026-08-25: la capa 2 queda manual.** El piso 0.90 no se alcanza: precisión `femicidio` 0.683 (calibración anidada, cobertura 49%) / 0.826 argmax. Ver `docs/subclasificador-tipo-caso.md`. El sub-clasificador se conserva como asistente de anotación (ordena la cola de revisión vía `score_tipo_caso`), no se ejecuta en producción.
+- [x] 6.4 Fijar `UMBRAL_TIPO_CASO` con el valor calibrado y documentar la elección — **NO aplica:** al detener la capa 2 manual (6.3), no se fija umbral de producción. `UMBRAL_TIPO_CASO = 0.90` en `subclassifier.py` queda como piso de la herramienta de asistencia a la anotación, no como umbral de corrida.
 
 ## 7. Batch + repository
 
