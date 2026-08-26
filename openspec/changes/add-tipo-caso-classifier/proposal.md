@@ -48,3 +48,19 @@ Sin la capa 2, el sistema puede decir "esta noticia es del tema" pero no "esta n
 - **NER / extracción UFEM.** Este change habilita el gateo (`tipo_caso IN ('femicidio','tentativa')`) pero no extrae víctima, agresor, vínculo ni modalidad. Eso es F3c.
 - **Reemplazar el etiquetado manual.** Con 73 ejemplos el modelo propone, no decide: las de baja confianza quedan en `NULL` para revisión humana.
 - **Cambiar la capa 1.** El clasificador binario, su umbral 0.45 y el filtro de indexación de F4 quedan intactos.
+
+## Resultado final (2026-08-25) — capa 2 queda MANUAL
+
+> [!failure] Resultado negativo pre-registrado (design, Decisión 3)
+> El piso **precisión ≥ 0.90 por clase con cobertura útil NO se alcanza**:
+> precisión `femicidio` 0.683 (calibración anidada, cobertura 49%) / 0.826
+> (argmax). Causa raíz: 21–24 ejemplos por clase, por debajo del piso ~40.
+> Misma restricción que la capa 1 (F3b). Detalle completo en
+> `docs/subclasificador-tipo-caso.md` (limitación registrada para F9).
+
+Entregado del change (bloques 1–6, 33/55 tasks): dataset `dataset_tipo_caso.csv`
+versionado, migración `0005_score_tipo_caso`, `SubclassifierTrainer` +
+`Subclassifier` (abstención) y evaluación/calibración multiclase con tests.
+Capa 2 queda manual: el sub-clasificador se conserva como asistente de
+anotación (ordena cola de revisión por `score_tipo_caso`), no en producción.
+Bloques 7–10 cancelados (no hay sub-clasificación automática que documentar).

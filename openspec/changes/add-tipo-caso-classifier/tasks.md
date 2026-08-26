@@ -51,7 +51,12 @@
 - [x] 6.3 **Punto de decisión:** si no se alcanza precisión ≥ 0.90 por clase con cobertura útil, documentar el resultado negativo y detener el change acá — la capa 2 queda manual y se registra la limitación para F9 (ver design, Decisión 3) — **DECIDIDO 2026-08-25: la capa 2 queda manual.** El piso 0.90 no se alcanza: precisión `femicidio` 0.683 (calibración anidada, cobertura 49%) / 0.826 argmax. Ver `docs/subclasificador-tipo-caso.md`. El sub-clasificador se conserva como asistente de anotación (ordena la cola de revisión vía `score_tipo_caso`), no se ejecuta en producción.
 - [x] 6.4 Fijar `UMBRAL_TIPO_CASO` con el valor calibrado y documentar la elección — **NO aplica:** al detener la capa 2 manual (6.3), no se fija umbral de producción. `UMBRAL_TIPO_CASO = 0.90` en `subclassifier.py` queda como piso de la herramienta de asistencia a la anotación, no como umbral de corrida.
 
-## 7. Batch + repository
+## 7. Batch + repository — **CANCELADO 2026-08-25 (decisión 6.3, capa 2 manual)**
+
+> No aplican: al detener la capa 2 automática no hay corrida batch de producción
+> ni cola de candidatos que alimentar. La cola de revisión manual vía
+> `score_tipo_caso` queda como mejora futura (asistencia de anotación, ya
+> registrada en `docs/subclasificador-tipo-caso.md`).
 
 - [ ] 7.1 Tests del repository: cola de candidatos (`relevante AND tipo_caso IS NULL`), cola de revisión (`tipo_caso IS NULL AND score_tipo_caso IS NOT NULL` ordenada desc)
 - [ ] 7.2 Test: las noticias con `tipo_caso` ya asignado nunca se sobrescriben
@@ -60,7 +65,11 @@
 - [ ] 7.5 Implementar los métodos en `femiscraper/storage/repository.py` y `subclassify_pending()` en el módulo batch
 - [ ] 7.6 Correr — verdes
 
-## 8. CLI
+## 8. CLI — **CANCELADO 2026-08-25 (decisión 6.3, capa 2 manual)**
+
+> No aplican: la sub-clasificación no se ejecuta en producción, por lo que no
+> se implementa el subcomando `subclassify` ni el flag de esquema en `train`
+> de la capa 2.
 
 - [ ] 8.1 Tests en `tests/test_cli_*`: `subclassify --help` lista los flags; `--dry-run` no escribe; modelo ausente → exit 1 con mensaje accionable; resumen incluye abstenciones
 - [ ] 8.2 Test: `train` sin flag de capa 2 mantiene el comportamiento binario actual
@@ -68,7 +77,7 @@
 - [ ] 8.4 Implementar el subcomando `subclassify` y el flag de esquema en `train`
 - [ ] 8.5 Correr — verdes
 
-## 9. Corrida de producción
+## 9. Corrida de producción — **CANCELADO 2026-08-25 (decisión 6.3, capa 2 manual)**
 
 - [ ] 9.1 `subclassify --dry-run` sobre las 616 candidatas y revisar la distribución propuesta
 - [ ] 9.2 Revisar a mano una muestra de ~20 asignaciones antes de escribir
@@ -77,10 +86,15 @@
 - [ ] 9.5 Verificar que las 73 manuales siguen intactas
 - [ ] 9.6 Registrar el nuevo total de `femicidios_confirmados()` para D1
 
-## 10. Documentación y cierre
+## 10. Documentación y cierre — **PARCIALMENTE CANCELADO (decisión 6.3)**
 
+> 10.1/10.2 cancelados (no hay comandos de capa 2 a documentar). 10.3
+> (vault: F3b resultado negativo) es parte del cierre y se ejecuta. 10.4
+> (suite + ruff + alembic check) corre sobre lo implementado. 10.5 cancelado
+> (no hay subcomando que validar en la imagen serve).
+
+- [x] 10.4 Suite completa verde + `ruff check` + `alembic check` (sobre lo implementado: migración 0005 + módulos de capa 2)
 - [ ] 10.1 Actualizar `CLAUDE.md`: comandos de entrenamiento y sub-clasificación de la capa 2
 - [ ] 10.2 Actualizar `ARCHITECTURE.md` con el esquema de dos capas completo
-- [ ] 10.3 Actualizar el vault: F3b (resultados de la capa 2) y el plan de pasos (D1 desbloqueado)
-- [ ] 10.4 Suite completa verde + `ruff check` + `alembic check`
+- [x] 10.3 Actualizar el vault: F3b (resultados de la capa 2, resultado negativo) — **completado 2026-08-25** en `mordor-vault`, F3b §10.4
 - [ ] 10.5 `docker compose build` y validación del subcomando en la imagen `serve`
