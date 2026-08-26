@@ -11,13 +11,13 @@
 
 ## 2. Migración 0005 — score_tipo_caso
 
-- [ ] 2.1 Test en `tests/storage/`: `Noticia` acepta `score_tipo_caso` nullable con default `None`
-- [ ] 2.2 Correr — debe fallar
-- [ ] 2.3 Agregar la columna a `femiscraper/storage/models.py`
-- [ ] 2.4 Generar la migración con `alembic revision --autogenerate -m "score_tipo_caso"` y revisar el archivo generado
-- [ ] 2.5 Aplicar `alembic upgrade head`, verificar `alembic check` en sync, y probar `downgrade -1` + `upgrade head`
-- [ ] 2.6 Verificar que las 73 filas manuales quedaron con `score_tipo_caso = NULL`
-- [ ] 2.7 Correr — verdes
+- [x] 2.1 Test en `tests/storage/`: `Noticia` acepta `score_tipo_caso` nullable con default `None`
+- [x] 2.2 Correr — debe fallar
+- [x] 2.3 Agregar la columna a `femiscraper/storage/models.py`
+- [x] 2.4 Generar la migración con `alembic revision --autogenerate -m "score_tipo_caso"` y revisar el archivo generado
+- [x] 2.5 Aplicar `alembic upgrade head`, verificar `alembic check` en sync, y probar `downgrade -1` + `upgrade head`
+- [x] 2.6 Verificar que las 73 filas manuales quedaron con `score_tipo_caso = NULL`
+- [x] 2.7 Correr — verdes
 
 ## 3. SubclassifierTrainer
 

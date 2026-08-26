@@ -59,6 +59,7 @@ class Noticia(Base):
         ),
         nullable=True,
     )
+    score_tipo_caso = Column(Float, nullable=True)
 
     # Entidades NER (F3)
     victimas = Column(JSONB, nullable=True)
