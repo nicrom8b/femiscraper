@@ -2,12 +2,12 @@
 
 ## 1. Datasets de la capa 2
 
-- [ ] 1.1 Exportar desde la DB las noticias con `tipo_caso IS NOT NULL` a `dataset_tipo_caso.csv` (columnas: `id`, `fuente`, `fecha`, `url`, `titulo`, `contenido`, `tipo_caso`, `notas`)
-- [ ] 1.2 Verificar la distribución exportada: 24 `femicidio` / 21 `tentativa` / 28 `contexto` = 73 filas
-- [ ] 1.3 Verificar que las 3 VG de Palpalá (ids 225, 2426, 2044) estén incluidas — no venían del CSV de capa 1
-- [ ] 1.4 **A2**: actualizar `etiqueta` a `contexto` en las 27 filas de `dataset_labels_binario.csv` que dicen `irrelevante` con `Clasificador Binario = relevante`
-- [ ] 1.5 Verificar coherencia final del CSV binario: `etiqueta != 'irrelevante'` ⟺ `Clasificador Binario == 'relevante'`, sin excepciones
-- [ ] 1.6 Commitear ambos CSV (son artefactos citables en F9)
+- [x] 1.1 Exportar desde la DB las noticias con `tipo_caso IS NOT NULL` a `dataset_tipo_caso.csv` (columnas: `id`, `fuente`, `fecha`, `url`, `titulo`, `contenido`, `tipo_caso`, `notas`)
+- [x] 1.2 Verificar la distribución exportada: 24 `femicidio` / 21 `tentativa` / 28 `contexto` = 73 filas
+- [x] 1.3 Verificar que las 3 VG de Palpalá (ids 225, 2426, 2044) estén incluidas — no venían del CSV de capa 1
+- [x] 1.4 **A2**: actualizar `etiqueta` a `contexto` en las 27 filas de `dataset_labels_binario.csv` que dicen `irrelevante` con `Clasificador Binario = relevante`
+- [x] 1.5 Verificar coherencia final del CSV binario: `etiqueta != 'irrelevante'` ⟺ `Clasificador Binario == 'relevante'`, sin excepciones
+- [x] 1.6 Commitear ambos CSV (son artefactos citables en F9)
 
 ## 2. Migración 0005 — score_tipo_caso
 
