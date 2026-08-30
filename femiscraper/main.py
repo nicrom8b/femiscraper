@@ -384,6 +384,45 @@ def cmd_classify(args: argparse.Namespace) -> None:
             print(f"  {clase}: {count}")
 
 
+def cmd_extraer(args: argparse.Namespace) -> None:
+    """Extrae `tipo_caso` + campos UFEM vía LLM sobre las relevantes."""
+    from femiscraper.llm.batch import extraer_pendientes
+    from femiscraper.llm.extractor import ExtractorError
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        candidatas = list(
+            repo.cola_relevantes(
+                solo_sin_tipo_caso=not args.todas, limit=args.limit
+            )
+        )
+        if args.dry_run:
+            print(f"Noticias a extraer: {len(candidatas)}")
+            return
+
+        try:
+            resumen = extraer_pendientes(
+                session,
+                limit=args.limit,
+                umbral=args.umbral,
+                force=args.force,
+                model=args.model,
+                solo_sin_tipo_caso=not args.todas,
+            )
+        except ExtractorError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+        print(f"Extracción completada: {resumen['total']} noticias")
+        for clase, count in sorted(
+            resumen["por_tipo_caso"].items(), key=lambda x: -x[1]
+        ):
+            print(f"  {clase}: {count}")
+        print(f"  abstenciones: {resumen['abstenciones']}")
+        print(f"  con campos UFEM: {resumen['con_ufem']}")
+        print(f"  errores: {resumen['errores']}")
+
+
 def _ingest_stage_scrape() -> dict[str, int]:
     scrapers = _build_scrapers(list(_SCRAPER_FACTORIES))
     runner = ScraperRunner(scrapers, SessionLocal)
@@ -493,6 +532,15 @@ def main() -> None:
     p_classify.add_argument("--batch-size", type=int, default=256, dest="batch_size", help="Tamaño de batch (default: %(default)s)")
     p_classify.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no clasificar")
     p_classify.set_defaults(func=cmd_classify)
+
+    p_extraer = sub.add_parser("extraer", help="Extraer tipo_caso + campos UFEM vía LLM (capa 2)")
+    p_extraer.add_argument("--model", default=None, help=f"Modelo LLM (default: settings.LLM_MODEL = {settings.LLM_MODEL})")
+    p_extraer.add_argument("--umbral", type=float, default=None, dest="umbral", help="Umbral de confianza para abstención (default: settings.LLM_UMBRAL_CONFIANZA)")
+    p_extraer.add_argument("--limit", type=int, default=None, help="Máximo de noticias a procesar")
+    p_extraer.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar la cola, no extraer")
+    p_extraer.add_argument("--force", action="store_true", help="Sobrescribir noticias ya sub-clasificadas (manuales incluidas)")
+    p_extraer.add_argument("--todas", action="store_true", help="Incluir todas las relevantes (default: solo sin tipo_caso)")
+    p_extraer.set_defaults(func=cmd_extraer)
 
     p_ingest = sub.add_parser("ingest", help="Orquestar pipeline scrape -> classify -> embed")
     p_ingest.add_argument("--retries", type=int, default=1, help="Reintentos por stage (default: %(default)s)")
