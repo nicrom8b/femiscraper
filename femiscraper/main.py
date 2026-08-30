@@ -453,6 +453,32 @@ def _ingest_stage_embed(modelo: str) -> dict[str, int]:
     return {"embebidas": stats.procesadas, "fallidas": stats.fallidas}
 
 
+def _ingest_stage_extraer() -> dict[str, int]:
+    """Capa 2 LLM sobre relevantes sin tipo_caso (enriquece, no compuerta).
+
+    Degrada graceful si no hay OPENCODE_GO_API_KEY configurada: la ingesta no
+    debe fallar por falta de extracción (el RAG funciona sin tipo_caso).
+    """
+    from femiscraper.llm.batch import extraer_pendientes
+    from femiscraper.llm.extractor import ExtractorError
+
+    if settings.OPENCODE_GO_API_KEY is None:
+        return {"skipped_sin_key": 1}
+
+    try:
+        with SessionLocal() as session:
+            resumen = extraer_pendientes(session, solo_sin_tipo_caso=True)
+        return {
+            "total": resumen["total"],
+            "abstenciones": resumen["abstenciones"],
+            "errores_llm": resumen["errores"],
+            "con_ufem": resumen["con_ufem"],
+        }
+    except ExtractorError as exc:
+        logging.warning("Capa 2 (extraer) degradada: %s", exc)
+        return {"skipped_error": str(exc)[:80]}
+
+
 def cmd_ingest(args: argparse.Namespace) -> None:
     modelo = args.model or settings.EMBEDDING_MODEL
     classifier_model = Path(args.classifier_model)
@@ -461,6 +487,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         ("scrape", _ingest_stage_scrape),
         ("classify", lambda: _ingest_stage_classify(classifier_model, args.batch_size)),
         ("embed", lambda: _ingest_stage_embed(modelo)),
+        ("extraer", _ingest_stage_extraer),
     ]
 
     pipeline = IngestPipeline(

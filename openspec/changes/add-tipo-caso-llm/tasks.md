@@ -59,8 +59,9 @@
 
 ## 9. Documentación y cierre
 
-- [ ] 9.1 Actualizar `docs/capa2-llm.md` con resultados de producción y comparación frente al ML (resultado negativo 2026-08-25)
-- [ ] 9.2 Actualizar `CLAUDE.md` y `ARCHITECTURE.md` con el esquema de capa 2 vía LLM
+- [x] 9.1 Actualizar `docs/capa2-llm.md` con resultados de producción y comparación frente al ML (resultado negativo 2026-08-25)
+- [x] 9.2 Actualizar `CLAUDE.md` y `ARCHITECTURE.md` con el esquema de capa 2 vía LLM
+- [x] 9.2b **Integrar la capa 2 al orquestador `ingest` como stage final** (`scrape → classify → embed → extraer`), con degradación graceful si falta `OPENCODE_GO_API_KEY`. Tests: el CLI construye 4 stages; stage `extraer` sin key → `skipped_sin_key`; con key → resumen.
 - [ ] 9.3 Vault: F3b (resultado capa 2 LLM), Plan de pasos (capas), y respaldo de las decisiones (ADR/nota en `mordor-vault`)
 - [ ] 9.4 Suite completa verde + `ruff check` + `alembic check`
 - [ ] 9.5 `docker compose build` y validación del subcomando en la imagen `batch` (serve ya no lleva ML de capa 2)

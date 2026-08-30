@@ -46,22 +46,19 @@ endpoint `/health` existe solo para este servicio.
 
 ```mermaid
 flowchart TB
-    subgraph ingesta["Ingesta automática — `ingest` (scrape → classify → embed)"]
+    subgraph ingesta["Ingesta automática — `ingest` (scrape → classify → embed → extraer)"]
         MED[Medios digitales<br/>10 fuentes policiales]
         SCR[scrape · F2<br/>extracción y normalización]
         DB[(PostgreSQL<br/>noticias)]
         CLF[classify · capa 1<br/>ML binario TF-IDF + LR<br/>relevante / irrelevante]
         EMB[embed · F4<br/>e5-base → pgvector + HNSW]
+        EX[extraer · capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + UFEM]
     end
 
     subgraph servicio["Servicio — MCP / RAG"]
         RET[Retriever<br/>búsqueda semántica coseno]
         MCP[MCP tools<br/>HTTP Streamable · :8001/mcp]
         CLI[CLI search · sample · stats]
-    end
-
-    subgraph capa2["Capa 2 — enriquecimiento (paralela, no compuerta)"]
-        EX[extraer · F3c<br/>DeepSeek V4 Flash · tipo_caso + UFEM]
     end
 
     MED --> SCR --> DB
@@ -78,12 +75,12 @@ flowchart TB
 **Dos capas de clasificación, roles distintos:**
 
 - **Capa 1 — `classify` (binaria, ML): es la compuerta del RAG.** Decide `relevante`/`irrelevante`; solo lo `relevante` se embebe e indexa (`pendientes_de_embedding` filtra `clasificacion = 'relevante'`). Es masiva, reproducible y corre con el joblib local.
-- **Capa 2 — `extraer` (LLM): enriquece, no gatea.** Corre sobre las mismas `relevante`, en paralelo o a demanda, y escribe `tipo_caso` + campos UFEM (`victimas`, `agresores`, `vinculo`, `modalidad`, …). Una noticia entra al RAG tenga o no `tipo_caso`.
+- **Capa 2 — `extraer` (LLM): enriquece, no gatea.** Corre sobre las mismas `relevante`, como stage final del `ingest` (o bajo demanda), y escribe `tipo_caso` + campos UFEM (`victimas`, `agresores`, `vinculo`, `modalidad`, …). Una noticia entra al RAG tenga o no `tipo_caso`.
 
-Orquestación batch: `ingest` = `scrape → classify → embed` (con advisory lock
-de Postgres anti-solapamiento). El `extraer` (capa 2) **no** está en ese
-orquestador: corre aparte, bajo demanda (decisión de scope — se puede sumar como
-stage al pipeline).
+Orquestación batch: `ingest` = `scrape → classify → embed → extraer` (con
+advisory lock de Postgres anti-solapamiento). La etapa `extraer` (capa 2 LLM)
+procesa solo las relevantes sin `tipo_caso` nuevas; si falta `OPENCODE_GO_API_KEY`
+degrada graceful (`skipped_sin_key`) y la ingesta continúa.
 
 ---
 
@@ -401,7 +398,7 @@ CLI: `search "query" [--top-k] [--fuente] [--clasificacion] [--fecha-*] [--outpu
 | `train` | Entrena clasificador TF-IDF+LR desde CSV |
 | `classify` | Clasifica `sin_clasificar` con joblib |
 | `extraer` | **Capa 2 LLM** — `tipo_caso` + UFEM sobre relevantes (`--dry-run`, `--limit`, `--force`, `--todas`) |
-| `ingest` | `scrape → classify → embed` (`--retries`, `--backoff-base`, …) |
+| `ingest` | `scrape → classify → embed → extraer` (`--retries`, `--backoff-base`, …) |
 
 ### `ingest` (`femiscraper/ingest.py`)
 
@@ -441,7 +438,7 @@ flowchart LR
     SCH[scheduler<br/>TZ=America/Argentina/Jujuy<br/>BusyBox crond]
     CRON[/scripts/crontab<br/>06:00 · 13:00 hora de Jujuy/]
     IJ["docker compose run --rm<br/>ingest-job"]
-    PIP["ingest:<br/>scrape → classify → embed"]
+    PIP["ingest:<br/>scrape → classify → embed → extraer"]
     SCH --> CRON --> IJ --> PIP
 ```
 

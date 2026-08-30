@@ -27,6 +27,21 @@ La CLI SHALL agregar un subcomando `extraer` que extraiga `tipo_caso` y campos U
 - **WHEN** se ejecuta con `--force`
 - **THEN** se reescriben noticias ya sub-clasificadas (manuales incluidas); sin el flag NO
 
+### Requirement: El subcomando ingest orquesta la capa 2
+
+El subcomando `ingest` SHALL incluir la extracción de la capa 2 (`extraer`) como
+último stage del pipeline, sobre las noticias relevantes sin `tipo_caso`. SHALL
+degradar graceful: si no hay `OPENCODE_GO_API_KEY` configurada, el stage reporta
+`skipped_sin_key` y la ingesta continúa (el RAG no depende de `tipo_caso`).
+
+#### Scenario: ingest con key presente
+- **WHEN** se corre `ingest` con `OPENCODE_GO_API_KEY` configurada y hay relevantes sin `tipo_caso` nuevas
+- **THEN** el resumen incluye el stage `extraer` con `total`, `abstenciones`, `errores_llm` y `con_ufem`
+
+#### Scenario: ingest sin key degrada sin fallar
+- **WHEN** se corre `ingest` sin `OPENCODE_GO_API_KEY`
+- **THEN** el stage `extraer` reporta `skipped_sin_key` y la ingesta termina `ok`
+
 ## MODIFIED Requirements
 
 ### Requirement: El subcomando train mantiene la capa 1

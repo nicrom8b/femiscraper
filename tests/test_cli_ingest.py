@@ -3,6 +3,8 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 
 def _run_cli(*argv):
     from femiscraper.main import main
@@ -38,9 +40,10 @@ def test_ingest_pipeline_ok_sale_codigo_cero() -> None:
             StageResult(nombre="scrape", ok=True, intentos=1, duracion_s=1.0, detalle={"guardadas": 1}),
             StageResult(nombre="classify", ok=True, intentos=1, duracion_s=1.0, detalle={"clasificadas": 1}),
             StageResult(nombre="embed", ok=True, intentos=1, duracion_s=1.0, detalle={"embebidas": 1}),
+            StageResult(nombre="extraer", ok=True, intentos=1, duracion_s=1.0, detalle={"total": 5, "abstenciones": 1}),
         ],
         skipped=False,
-        duracion_total_s=3.0,
+        duracion_total_s=4.0,
     )
     mock_pipeline = MagicMock()
     mock_pipeline.run.return_value = fake_stats
@@ -50,6 +53,27 @@ def test_ingest_pipeline_ok_sale_codigo_cero() -> None:
 
     assert code == 0
     assert "TOTAL:" in out
+
+
+def test_ingest_pipeline_incluye_stage_extraer() -> None:
+    """El orquestador ingest construye 4 stages: scrape, classify, embed, extraer."""
+    from femiscraper.main import cmd_ingest
+
+    class _Args:
+        model = None
+        classifier_model = "models/classifier.joblib"
+        batch_size = 256
+        retries = 1
+        backoff_base = 30.0
+
+    with patch("femiscraper.main.IngestPipeline") as mock_cls:
+        run_result = type("S", (), {"ok": True, "duracion_total_s": 0.0, "stages": []})()
+        mock_cls.return_value.run.return_value = run_result
+        with pytest.raises(SystemExit):
+            cmd_ingest(_Args())
+        stages = [nombre for nombre, _ in mock_cls.call_args.args[0]]
+
+    assert stages == ["scrape", "classify", "embed", "extraer"]
 
 
 def test_ingest_pipeline_fallo_sale_codigo_uno() -> None:
@@ -119,3 +143,30 @@ def test_ingest_stage_embed_commitea_la_sesion() -> None:
 
     assert detalle == {"embebidas": 5, "fallidas": 0}
     mock_session.commit.assert_called_once()
+
+
+def test_ingest_stage_extraer_sin_key_degrada() -> None:
+    from femiscraper.main import _ingest_stage_extraer
+
+    with patch("femiscraper.main.settings") as mock_cfg:
+        mock_cfg.OPENCODE_GO_API_KEY = None
+        detalle = _ingest_stage_extraer()
+
+    assert detalle == {"skipped_sin_key": 1}
+
+
+def test_ingest_stage_extraer_con_key_resume() -> None:
+    from femiscraper.main import _ingest_stage_extraer
+
+    mock_session = MagicMock()
+    mock_session.__enter__ = MagicMock(return_value=mock_session)
+    mock_session.__exit__ = MagicMock(return_value=False)
+
+    with patch("femiscraper.main.settings") as mock_cfg, \
+         patch("femiscraper.main.SessionLocal", return_value=mock_session), \
+         patch("femiscraper.llm.batch.extraer_pendientes",
+               return_value={"total": 7, "abstenciones": 2, "errores": 0, "con_ufem": 3}):
+        mock_cfg.OPENCODE_GO_API_KEY = "sk-test"
+        detalle = _ingest_stage_extraer()
+
+    assert detalle == {"total": 7, "abstenciones": 2, "errores_llm": 0, "con_ufem": 3}

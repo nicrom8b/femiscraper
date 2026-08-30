@@ -65,6 +65,15 @@ Todas las columnas ya existen (migraciones 0001/0004/0005). Se agrega `llm_model
 
 ~689 noticias relevantes × 1 llamada ≈ texto promedio ~1.5–2k tokens/noticia. A la tarifa de DeepSeek V4 Flash esto es trivial dentro de la subscription OpenCode Go. En `--dry-run`/`--limit` para control; log de tokens consumidos por corrida.
 
+### D7 — La capa 2 entra al orquestador `ingest` como stage final
+
+`ingest` pasa a `scrape → classify → embed → extraer` (`main.py`). Razones:
+- **Cierre del proceso**: la ingesta automática (2×/día) procesa las noticias nuevas; con `extraer` como stage, las relevantes nuevas quedan sub-clasificadas y enriquecidas sin intervención manual.
+- **Solo sobre lo nuevo**: `extraer_pendientes(..., solo_sin_tipo_caso=True)` toma solo las relevantes sin `tipo_caso` (el volumen diario es chico, ~10-30 noticias → costo/tokens acotado).
+- **Degradación graceful**: si falta `OPENCODE_GO_API_KEY`, el stage reporta `skipped_sin_key` y la ingesta termina `ok` — el RAG no depende de `tipo_caso`, por lo que una falla de la capa 2 no debe bloquear el pipeline.
+
+Alternativa descartada: dejar `extraer` fuera del orquestador (solo a demanda). Mantuvo el pipeline liviano pero dejaba el enriquecimiento dependiente de intervención manual — el usuario decidió integrarlo.
+
 ## Riesgos / Trade-offs
 
 | Riesgo | Mitigación |

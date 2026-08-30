@@ -59,7 +59,7 @@ uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
 # 9. Servidor MCP para agentes compatibles
 uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
 
-# 10. Ingesta orquestada: scrape -> classify -> embed en una sola invocación (ideal para cron)
+# 10. Ingesta orquestada: scrape -> classify -> embed -> extraer en una sola invocación (ideal para cron)
 uv run python -m femiscraper.main ingest --retries 1
 
 # 11. Capa 2 (enriquecimiento): tipo_caso + campos UFEM vía LLM (requiere extra [llm] + OPENCODE_GO_API_KEY)
@@ -97,7 +97,7 @@ La **capa 2** (`tipo_caso` + campos UFEM) usa un LLM (`DeepSeek V4 Flash` vía O
 
 ## Operación: ingesta programada (scheduler)
 
-La ingesta (`scrape → classify → embed`) puede correr sola dos veces por día (06:00 y 13:00 hora de Jujuy) vía un `scheduler` declarado en `docker-compose.yml` — no requiere crontab del host.
+La ingesta (`scrape → classify → embed → extraer`) puede correr sola dos veces por día (06:00 y 13:00 hora de Jujuy) vía un `scheduler` declarado en `docker-compose.yml` — no requiere crontab del host. La etapa `extraer` (capa 2 LLM) degrada graceful si falta `OPENCODE_GO_API_KEY`.
 
 **Importante:** correr estos comandos siempre parados en la raíz del proyecto. El `scheduler` monta el proyecto en el mismo path absoluto que expande `${PWD}` al momento de levantarlo — si se invoca desde otro directorio (`--project-directory`, un `.service` de systemd sin `WorkingDirectory`, etc.), el mount queda desalineado con el path que `scripts/crontab` usa para el `cd`.
 

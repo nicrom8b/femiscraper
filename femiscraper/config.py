@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     OPENCODE_GO_API_KEY: SecretStr | None = None
     LLM_UMBRAL_CONFIANZA: float = 0.0
 
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
 
 
 settings = Settings()
