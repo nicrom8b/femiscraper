@@ -29,9 +29,10 @@ CMD ["python", "-m", "femiscraper.main", "--help"]
 FROM docker:cli AS scheduler
 RUN apk add --no-cache tzdata
 
-# serve: embed, search, mcp-serve, ingest — incluye el extra ml
+# serve: embed, search, mcp-serve, ingest — incluye el extra ml (embeddings)
+# y el extra llm (capa 2: stage 'extraer' del ingest usa litellm/OpenCode Go)
 FROM base AS serve
-RUN uv sync --frozen --no-dev --extra ml
+RUN uv sync --frozen --no-dev --extra ml --extra llm
 
 COPY femiscraper ./femiscraper
 COPY alembic.ini ./
