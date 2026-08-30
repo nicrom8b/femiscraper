@@ -47,3 +47,12 @@ def test_prompt_acota_no_aplica_con_condiciones_explicitas():
     # los términos que vetan un no_aplica
     for termino in ("femicidio", "violencia de género", "abuso sexual", "trata"):
         assert termino in prompt
+
+
+def test_prompt_incluye_crimenes_de_odio_en_el_alcance():
+    """Q1 (resuelta 2026-08-12) definió que los crímenes de odio entran.
+
+    El prompt no los mencionaba y el modelo los rechazaba como `no_aplica`.
+    """
+    prompt = cargar_prompt()
+    assert "odio" in prompt.lower()

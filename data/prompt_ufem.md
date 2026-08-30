@@ -32,6 +32,9 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
   violencia de género SIN amenaza/agresión homicida (p.ej. incumplimiento de
   perimetral, detención por denuncia genérica, allanamiento por VG),
   fallecimiento no vinculado a femicidio de la cobertura del tema.
+  **También entran acá los crímenes de odio por orientación sexual o identidad
+  de género** (criterio Q1 de F3b §9.2), aunque la víctima sea un varón: son
+  violencia por razones de género y forman parte del fenómeno.
 - `no_aplica`: la noticia **no tiene ninguna relación con violencia contra
   mujeres ni con violencia de género**. Llegó hasta acá por un error del filtro
   anterior (capa 1). Ejemplos reales del corpus: amenazas de muerte a un
@@ -59,7 +62,8 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
 > muerto dentro de su auto", "Detenidos por amenazar de muerte a una joven",
 > "Un adolescente apuñaló a su madre más de 20 veces", "El MPA desestimó un
 > femicidio", "Rescataron a una menor víctima de trata", "Encontraron el cuerpo
-> de una joven en su casa", "Denunció que fue apuñalada por una amiga".
+> de una joven en su casa", "Denunció que fue apuñalada por una amiga",
+> "Asesinado en un crimen de odio homofóbico".
 
 > [!important] Límite tentativa vs contexto
 > Una **amenaza homicida explícita** o **agresión física grave con intención de
