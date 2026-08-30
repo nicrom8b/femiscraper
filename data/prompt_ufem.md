@@ -42,6 +42,14 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
 > "incumplimiento de perimetral" sin mencionar amenaza de muerte ni agresión
 > homicida, preferí `contexto`.
 
+> [!warning] Los delitos sexuales NO son femicidio
+> Un delito **sexual** por sí solo —abuso, violación, explotación de menores,
+> trata sexual, abuso sexual infantil, producción de material de abuso— NO es
+> `femicidio` ni `tentativa` aunque haya una víctima mujer. Es `contexto`
+> (criterio Q2 de F3b §9.2: violencia sexual no-de-pareja es contexto). Solo es
+> `femicidio`/`tentativa` si además el texto indica un homicidio/atentado contra
+> la vida de la víctima por razones de género.
+
 ## Reglas de extracción UFEM
 
 Los campos UFEM se completan SOLO si `tipo_caso` es `femicidio` o `tentativa`.
