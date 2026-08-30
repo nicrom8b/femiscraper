@@ -2,27 +2,27 @@
 
 ## 1. Settings y dependencia LLM
 
-- [ ] 1.1 Agregar extra `[project.optional-dependencies].llm = ["litellm>=1.x"]` a `pyproject.toml` y verificar `uv sync --extra llm` instala sin error
-- [ ] 1.2 Agregar a `femiscraper/config.py`: `LLM_MODEL: str = "openai/deepseek-v4-flash"`, `LLM_BASE_URL: str = "https://opencode.ai/zen/go/v1"`, `OPENCODE_GO_API_KEY: SecretStr | None = None`, `LLM_Umbral_CONFIANZA: float = 0.0` (renombrado a `LLM_UMBRAL_CONFIANZA`, default sin abstención hasta calibrar). Test unitario: settings cargan valores desde env
-- [ ] 1.3 Test en `tests/llm/test_settings.py`: `settings.LLM_MODEL` default correcto y `OPENCODE_GO_API_KEY` es `None` sin env (no exponer secrets)
+- [x] 1.1 Agregar extra `[project.optional-dependencies].llm = ["litellm>=1.x"]` a `pyproject.toml` y verificar `uv sync --extra llm` instala sin error
+- [x] 1.2 Agregar a `femiscraper/config.py`: `LLM_MODEL: str = "openai/deepseek-v4-flash"`, `LLM_BASE_URL: str = "https://opencode.ai/zen/go/v1"`, `OPENCODE_GO_API_KEY: SecretStr | None = None`, `LLM_Umbral_CONFIANZA: float = 0.0` (renombrado a `LLM_UMBRAL_CONFIANZA`, default sin abstención hasta calibrar). Test unitario: settings cargan valores desde env
+- [x] 1.3 Test en `tests/llm/test_settings.py`: `settings.LLM_MODEL` default correcto y `OPENCODE_GO_API_KEY` es `None` sin env (no exponer secrets)
 
 ## 2. Prompt UFEM versionado
 
-- [ ] 2.1 Crear `data/prompt_ufem.md` con: instrucciones, taxonomía `tipo_caso`, taxonomía UFEM (victima, agresor, vinculo, modalidad, lugar_tipo, departamento, municipio, denuncias_previas, estado_judicial, flags interseccionales), regla de abstención (`confianza`, `requiere_revision`), formato JSON de salida. Verificar: archivo presente y con secciones mínimas
-- [ ] 2.2 Test en `tests/llm/test_prompt.py`: `cargar_prompt()` lee el archivo; si falta lanza `FileNotFoundError`
+- [x] 2.1 Crear `data/prompt_ufem.md` con: instrucciones, taxonomía `tipo_caso`, taxonomía UFEM (victima, agresor, vinculo, modalidad, lugar_tipo, departamento, municipio, denuncias_previas, estado_judicial, flags interseccionales), regla de abstención (`confianza`, `requiere_revision`), formato JSON de salida. Verificar: archivo presente y con secciones mínimas
+- [x] 2.2 Test en `tests/llm/test_prompt.py`: `cargar_prompt()` lee el archivo; si falta lanza `FileNotFoundError`
 
 ## 3. Schema de salida (Pydantic)
 
-- [ ] 3.1 Crear `femiscraper/llm/schemas.py` con `ResultadoExtraccion`: `tipo_caso: Literal['femicidio','tentativa','contexto'] | None`, `confianza: float (0..1)`, `requiere_revision: bool`, `victima: str | None`, `victima_edad: int | None`, `agresor: str | None`, `vinculo: str | None`, `modalidad: str | None`, `lugar: str | None`, `lugar_tipo: str | None`, `departamento: str | None`, `municipio: str | None`, `denuncias_previas: bool | None`, `estado_judicial: str | None`, `victima_menor: bool | None`, `victima_trans: bool | None`, `victima_pueblo_orig: bool | None`, `victima_migrante: bool | None`. Test unitario de validación (JSON válido → objeto; tipo inválido → error)
-- [ ] 3.2 Test: `confianza` fuera de [0,1] rechazada; `tipo_caso` fuera del enumerado rechazado
+- [x] 3.1 Crear `femiscraper/llm/schemas.py` con `ResultadoExtraccion`: `tipo_caso: Literal['femicidio','tentativa','contexto'] | None`, `confianza: float (0..1)`, `requiere_revision: bool`, `victima: str | None`, `victima_edad: int | None`, `agresor: str | None`, `vinculo: str | None`, `modalidad: str | None`, `lugar: str | None`, `lugar_tipo: str | None`, `departamento: str | None`, `municipio: str | None`, `denuncias_previas: bool | None`, `estado_judicial: str | None`, `victima_menor: bool | None`, `victima_trans: bool | None`, `victima_pueblo_orig: bool | None`, `victima_migrante: bool | None`. Test unitario de validación (JSON válido → objeto; tipo inválido → error)
+- [x] 3.2 Test: `confianza` fuera de [0,1] rechazada; `tipo_caso` fuera del enumerado rechazado
 
 ## 4. ExtractorLLM
 
-- [ ] 4.1 Test en `tests/llm/test_extractor.py`: `ExtractorLLM` se construye sin key presente (modo no-editorial: falla con mensaje accionable si se invoca `extraer` sin `OPENCODE_GO_API_KEY`); key presente → instancia creada
-- [ ] 4.2 Test: `extraer(texto)` con respuesta mock del proveedor devuelve `ResultadoExtraccion` parseado; respuesta no-JSON → `ExtractorError` con la noticia identificada
-- [ ] 4.3 Test: texto de contexto → `tipo_caso='contexto'` y campos UFEM vacíos; texto de femicidio → campos poblados; `confianza<umbral` → `requiere_revision=True` y `tipo_caso=None`
-- [ ] 4.4 Implementar `femiscraper/llm/extractor.py`: cliente LiteLLM (temperature 0.1, max_tokens 4096), ensambla prompt (system + user con título/contenido), parsea y valida con Pydantic, mapea `requiere_revision` según `LLM_UMBRAL_CONFIANZA`
-- [ ] 4.5 Correr — verdes con mock (`responses`/`unittest.mock`), ruff limpio
+- [x] 4.1 Test en `tests/llm/test_extractor.py`: `ExtractorLLM` se construye sin key presente (modo no-editorial: falla con mensaje accionable si se invoca `extraer` sin `OPENCODE_GO_API_KEY`); key presente → instancia creada
+- [x] 4.2 Test: `extraer(texto)` con respuesta mock del proveedor devuelve `ResultadoExtraccion` parseado; respuesta no-JSON → `ExtractorError` con la noticia identificada
+- [x] 4.3 Test: texto de contexto → `tipo_caso='contexto'` y campos UFEM vacíos; texto de femicidio → campos poblados; `confianza<umbral` → `requiere_revision=True` y `tipo_caso=None`
+- [x] 4.4 Implementar `femiscraper/llm/extractor.py`: cliente LiteLLM (temperature 0.1, max_tokens 4096), ensambla prompt (system + user con título/contenido), parsea y valida con Pydantic, mapea `requiere_revision` según `LLM_UMBRAL_CONFIANZA`
+- [x] 4.5 Correr — verdes con mock (`responses`/`unittest.mock`), ruff limpio
 
 ## 5. Evaluación contra etiquetas doradas
 

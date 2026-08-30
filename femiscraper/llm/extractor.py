@@ -1,0 +1,119 @@
+"""Extractor LLM de la capa 2 — `tipo_caso` + campos UFEM en una pasada.
+
+Usa el mismo modelo del sv-chatbot (DeepSeek V4 Flash vía OpenCode Go +
+LiteLLM, ver ADR-001 del vault). Una llamada por noticia devuelve un JSON que
+se valida con `ResultadoExtraccion` (schema Pydantic).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from femiscraper.config import settings
+from femiscraper.llm.prompt import cargar_prompt
+from femiscraper.llm.schemas import ResultadoExtraccion
+
+TEXTO_AYUDA_KEY = "OPENCODE_GO_API_KEY en .env (o `opencode auth login`)."
+
+
+class ExtractorError(Exception):
+    """Error de extracción de una noticia individual (no aborta el lote)."""
+
+
+class ExtractorLLM:
+    def __init__(
+        self,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        umbral_confianza: float | None = None,
+    ) -> None:
+        self._model = model or settings.LLM_MODEL
+        self._base_url = base_url or settings.LLM_BASE_URL
+        self._api_key = api_key
+        if self._api_key is None and settings.OPENCODE_GO_API_KEY is not None:
+            self._api_key = settings.OPENCODE_GO_API_KEY.get_secret_value()
+        if self._api_key is None:
+            raise ExtractorError(
+                "No hay OPENCODE_GO_API_KEY configurada. "
+                f"Configurala en el .env del proyecto ({TEXTO_AYUDA_KEY})"
+            )
+        self._umbral = (
+            umbral_confianza
+            if umbral_confianza is not None
+            else settings.LLM_UMBRAL_CONFIANZA
+        )
+        self._prompt = cargar_prompt()
+
+    def _pedir(self, mensajes: list[dict[str, str]]) -> str:
+        from litellm import completion
+
+        resp = completion(
+            model=self._model,
+            api_key=self._api_key,
+            base_url=self._base_url,
+            messages=mensajes,
+            temperature=0.1,
+            max_tokens=4096,
+        )
+        contenido = resp.choices[0].message.content
+        if not isinstance(contenido, str):
+            raise ExtractorError("El proveedor no devolvió texto.")
+        return contenido
+
+    @staticmethod
+    def _extraer_json(respuesta: str) -> dict[str, Any]:
+        texto = respuesta.strip()
+        texto = re.sub(r"^```(?:json)?\s*", "", texto)
+        texto = re.sub(r"\s*```$", "", texto)
+        try:
+            return json.loads(texto)
+        except json.JSONDecodeError:
+            # fallback: primer bloque {...} en el texto
+            inicio = texto.find("{")
+            fin = texto.rfind("}")
+            if inicio != -1 and fin > inicio:
+                try:
+                    return json.loads(texto[inicio : fin + 1])
+                except json.JSONDecodeError:
+                    pass
+            raise ExtractorError("El LLM no devolvió JSON válido.")
+
+    def extraer(self, titulo: str, contenido: str) -> ResultadoExtraccion:
+        """Clasifica y extrae UFEM de una noticia en una sola llamada."""
+        usuario = f"Título: {titulo}\n\nContenido:\n{contenido}"
+        try:
+            respuesta = self._pedir(
+                [
+                    {"role": "system", "content": self._prompt},
+                    {"role": "user", "content": usuario},
+                ]
+            )
+        except Exception as exc:  # noqa: BLE001 - error del proveedor
+            raise ExtractorError(f"Fallo la llamada al LLM: {exc}") from exc
+
+        datos = self._extraer_json(respuesta)
+        try:
+            resultado = ResultadoExtraccion.model_validate(datos)
+        except Exception as exc:  # noqa: BLE001
+            raise ExtractorError(f"Salida fuera de schema: {exc}") from exc
+
+        # Abstención: confianza bajo umbral → no asignar tipo_caso
+        if resultado.confianza < self._umbral:
+            resultado.tipo_caso = None
+            resultado.requiere_revision = True
+        return resultado
+
+    def extraer_batch(
+        self, noticias: list[tuple[int, str, str]]
+    ) -> list[tuple[int, ResultadoExtraccion | None, str | None]]:
+        """Lote: (id, resultado, error) — una noticia fallida no aborta el resto."""
+        resultados: list[tuple[int, ResultadoExtraccion | None, str | None]] = []
+        for id_, titulo, contenido in noticias:
+            try:
+                resultados.append((id_, self.extraer(titulo, contenido), None))
+            except ExtractorError as exc:
+                resultados.append((id_, None, str(exc)))
+        return resultados

@@ -30,6 +30,9 @@ femiscraper = "femiscraper.main:main"
 ml = [
     "sentence-transformers>=5.5.1",
 ]
+llm = [
+    "litellm>=1.70.0",
+]
 eval = [
     "jupyter>=1.1.1",
     "openai>=2.38.0",

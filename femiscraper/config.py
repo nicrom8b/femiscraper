@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     VOYAGE_API_KEY: SecretStr | None = None
     OPENAI_API_KEY: SecretStr | None = None
 
+    # Capa 2 vía LLM — DeepSeek V4 Flash por OpenCode Go (ADR-001, sv-chatbot)
+    LLM_MODEL: str = "openai/deepseek-v4-flash"
+    LLM_BASE_URL: str = "https://opencode.ai/zen/go/v1"
+    OPENCODE_GO_API_KEY: SecretStr | None = None
+    LLM_UMBRAL_CONFIANZA: float = 0.0
+
     model_config = SettingsConfigDict(env_file=".env")
 
 
