@@ -108,6 +108,10 @@ class Noticia(Base):
     victima_pueblo_orig = Column(Boolean, nullable=True)
     victima_discapacidad = Column(Boolean, nullable=True)
 
+    # Capa 2 vía LLM (auditoría de extracción)
+    llm_model = Column(String(100), nullable=True)
+    llm_fecha_extraccion = Column(DateTime(timezone=True), nullable=True)
+
     # Embedding (F4)
     embedding = Column(Vector(settings.EMBEDDING_DIM), nullable=True)
     embedding_model = Column(String(100), nullable=True)

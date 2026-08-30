@@ -213,6 +213,76 @@ class NoticiaRepository:
             )
         )
 
+    # --- Capa 2 vía LLM ---
+
+    def cola_relevantes(
+        self,
+        solo_sin_tipo_caso: bool = False,
+        limit: int | None = None,
+    ) -> Iterator[Noticia]:
+        """Cola de noticias `relevante` para extracción LLM (spec storage).
+
+        Excluye `irrelevante` y `sin_clasificar`. Opcionalmente restringe a
+        las que aún no tienen `tipo_caso`.
+        """
+        stmt = select(Noticia).where(Noticia.clasificacion == "relevante")
+        if solo_sin_tipo_caso:
+            stmt = stmt.where(Noticia.tipo_caso.is_(None))
+        stmt = stmt.order_by(Noticia.fecha.desc())
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        yield from self._session.scalars(stmt)
+
+    def persistir_extraccion(
+        self,
+        id: int,
+        *,
+        tipo_caso: str | None,
+        score_tipo_caso: float | None,
+        llm_model: str,
+        victimas: list[Victima] | None = None,
+        agresores: list[Agresor] | None = None,
+        lugares: list[Lugar] | None = None,
+        campos_ufem: dict | None = None,
+        force: bool = False,
+    ) -> None:
+        """Persiste un resultado de extracción LLM en una transacción.
+
+        Respeta la invariante `tipo_caso IS NOT NULL ⟹ relevante`: solo escribe
+        si la noticia es `relevante`. No sobrescribe `tipo_caso` existente sin
+        `force=True`. Los campos UFEM y JSONB se escriben junto a la clasificación.
+        """
+        noticia = self._session.get(Noticia, id)
+        if noticia is None:
+            raise ValueError(f"noticia con id={id} no existe")
+        if noticia.clasificacion != "relevante":
+            raise ValueError(
+                f"noticia id={id} con clasificacion '{noticia.clasificacion}' "
+                "no puede recibir tipo_caso (invariante capa 2)"
+            )
+
+        ya_etiquetada = noticia.tipo_caso is not None
+        if ya_etiquetada and not force:
+            # No sobrescribimos la etiqueta manual por default
+            return
+
+        if tipo_caso is not None:
+            noticia.tipo_caso = tipo_caso
+        noticia.score_tipo_caso = score_tipo_caso
+        noticia.llm_model = llm_model
+        noticia.llm_fecha_extraccion = datetime.now(timezone.utc)
+
+        if victimas or agresores or lugares:
+            noticia.victimas = [v.model_dump() for v in (victimas or [])]
+            noticia.agresores = [a.model_dump() for a in (agresores or [])]
+            noticia.lugares = [loc.model_dump() for loc in (lugares or [])]
+
+        if campos_ufem:
+            for campo, valor in campos_ufem.items():
+                setattr(noticia, campo, valor)
+
+        self._session.flush()
+
     def listar_por_filtros(
         self,
         fuente: str | None = None,
