@@ -78,7 +78,7 @@ El `Dockerfile` es multi-stage con dos targets — ver [ARCHITECTURE.md § Deplo
 ```bash
 # Build manual de cada imagen
 docker build --target batch -t femiscraper:batch .   # scrape, classify, sample, stats
-docker build --target serve -t femiscraper:serve .   # embed, search, mcp-serve
+docker build --target serve -t femiscraper:serve .   # embed, search, mcp-serve, ingest (extras ml + llm)
 
 # Con docker compose (usa los targets declarados en docker-compose.yml)
 docker compose build
@@ -119,7 +119,7 @@ Al deployar en un servidor nuevo, editar el path absoluto inlineado en `scripts/
 
 ## MCP en Claude Code
 
-Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8001/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`.
+Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8001/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`. `consultar_caso` devuelve además los campos UFEM poblados por la capa 2 (`tipo_caso`, `victimas`, `agresores`, `vinculo`, `modalidad`, …) cuando la noticia fue sub-clasificada.
 
 ## Estado actual
 

@@ -35,6 +35,7 @@ endpoint `/health` existe solo para este servicio.
 | Vectores | pgvector | ≥0.3 |
 | Clasificador | scikit-learn (TF-IDF + LR) | ≥1.6 |
 | Embeddings locales | sentence-transformers (extra `ml`) | ≥5.5.1 |
+| LLM capa 2 | litellm (extra `llm`) + DeepSeek V4 Flash vía OpenCode Go | ≥1.70 |
 | MCP server | mcp[cli] + uvicorn | ≥1.27 / ≥0.48 |
 | Tests | pytest + pytest-postgresql | ≥9.0 / ≥8.0 |
 | Lint | ruff | ≥0.15 |
@@ -127,7 +128,7 @@ lo arranca con uvicorn (`MCP_HOST`, `MCP_PORT`, `EMBEDDING_MODEL`).
 | Tool | Backend | Descripción |
 |---|---|---|
 | `buscar_noticias` | `Retriever` | Retrieval semántico; filtros clasificación/fuente/fechas |
-| `consultar_caso` | `obtener_por_id` | Contenido completo + JSONB entidades |
+| `consultar_caso` | `obtener_por_id` | Contenido completo + JSONB entidades + campos UFEM (`tipo_caso`, `victimas`, `agresores`, `vinculo`, `modalidad`, …) |
 | `estadisticas` | `agregados` | Totales por clasificación, fuente, departamento |
 | `listar_por_filtros` | `listar_por_filtros` | Metadatos sin embeddings |
 | `buscar_texto` | `buscar_texto` | Lexical en título/contenido (`ILIKE`) |
@@ -415,7 +416,7 @@ Monolito modular — ADR: [`docs/adr/0001-monolito-modular.md`](docs/adr/0001-mo
 | Target Dockerfile | Deps | Subcomandos | Compose |
 |---|---|---|---|
 | `batch` | core (sin torch) | scrape, classify, sample, stats | `app` (profile `app`) |
-| `serve` | core + extra `ml` | embed, search, mcp-serve, ingest | `femiscraper-mcp`, `ingest-job` |
+| `serve` | core + extra `ml` + extra `llm` | embed, search, mcp-serve, **ingest (incl. `extraer` capa 2)** | `femiscraper-mcp`, `ingest-job` |
 | `scheduler` | `docker:cli` + tzdata | crond | `scheduler` (profile `cron`) |
 
 ```bash
@@ -500,6 +501,11 @@ en Alpine.
 | MCP en :8001 | Evita choque con chatbot-api en :8000 |
 | Monolito multi-stage Docker | Un lockfile; imágenes batch vs serve según peso ML |
 | Advisory lock en ingest | Cron sin solapamiento de corridas |
+| Capa 2 vía LLM (no ML estadístico) | 73 ejemplos insuficientes para entrenar 3 clases (0.683 < 0.90); DeepSeek V4 Flash trae el conocimiento del dominio y evalúa contra las doradas (F1 0.908) |
+| Capa 2 como enriquecimiento, no compuerta | El RAG indexa por `clasificacion='relevante'`; `tipo_caso`/UFEM no gatean el acceso |
+| `extraer` como stage final del ingest | La ingesta diaria sub-clasifica/enriquece lo nuevo sin intervención; degrada graceful sin key |
+| `extra='ignore'` en Settings | El `.env` mezcla vars de docker (`POSTGRES_PASSWORD`) que la app no declara |
+| Reverso de la capa 2 | `score_tipo_caso IS NOT NULL` identifica lo automático; borrable sin tocar las 73 manuales |
 
 ---
 
@@ -511,6 +517,7 @@ en Alpine.
 | PostgreSQL 16 + pgvector | Persistencia + ANN | `DB_URL` |
 | Hugging Face (e5-base) | Pesos embedder local | Ninguna (cache `hf_cache`) |
 | VoyageAI / OpenAI | Embeddings remotos (opc.) | API keys |
+| OpenCode Go (DeepSeek V4 Flash) | Capa 2 — `tipo_caso` + UFEM | `OPENCODE_GO_API_KEY` (extra `llm`) |
 | Clientes MCP (OpenCode, Claude, chatbot-sv) | Consumo de tools | Sin auth en server |
 
 ---
@@ -521,6 +528,8 @@ en Alpine.
 |---|---|
 | `docs/mcp-client-config.md` | Snippets OpenCode / Claude Desktop / Claude Code |
 | `docs/mcp-chatbot-sv-conexion.md` | Red Docker, env, handshake, checklist chatbot |
+| `docs/capa2-llm.md` | Evaluación de la capa 2 LLM (punto de decisión, métricas) |
+| `docs/subclasificador-tipo-caso.md` | Resultado negativo del sub-clasificador ML (capa 2 previa) |
 | `docs/adr/0001-monolito-modular.md` | Decisión de empaquetado |
 | `openspec/specs/` | Contratos EARS por capability |
 | `AGENTS.md` / `CLAUDE.md` / `README.md` | Guías de desarrollo, convenciones y setup diario |

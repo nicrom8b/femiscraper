@@ -71,7 +71,13 @@ la precisión de `contexto` de 0.70→0.83.
 ## Producción
 
 - **Cola al 2026-08-30:** 692 `relevante`, 613 sin `tipo_caso`.
-- **Corrida:** `python -m femiscraper.main extraer` (bajo demanda).
+- **Integrado al orquestador:** `ingest` = `scrape → classify → embed → extraer`;
+  el stage `extraer` procesa solo las relevantes sin `tipo_caso` y degrada
+  graceful si falta `OPENCODE_GO_API_KEY` (`skipped_sin_key`).
+- **Corrida por lotes:** `python -m femiscraper.main extraer --limit 100`
+  (persistencia al final de cada lote de 100, retomable). La corrida completa de
+  producción quedó **en progreso** (persiste 16/613) por decisión de detenerla
+  para integrar el stage al `ingest`; se reanuda con el mismo comando.
 - **Persistencia:** `persistir_extraccion()` escribe `tipo_caso`, `score_tipo_caso`,
   `llm_model`, `llm_fecha_extraccion`, JSONB (`victimas`, `agresores`,
   `lugares`) y campos UFEM. Las 73 manuales NO se sobrescriben sin `--force`.
