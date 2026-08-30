@@ -227,3 +227,35 @@ def test_batch_loguea_progreso(db_session, make_raw_article, caplog):
 
     mensajes = [r.getMessage() for r in caplog.records]
     assert any("10/12" in m for m in mensajes), mensajes
+
+
+def test_no_persiste_ufem_si_no_es_un_caso(db_session, make_raw_article):
+    """Los campos UFEM son solo de `femicidio`/`tentativa` (lo dice el prompt).
+
+    Medido en produccion: sobre las rechazadas el modelo invento el nombre de la
+    victima (3 de 4 "Maria", que no aparece en el texto). En las de femicidio no
+    alucino ni una vez. Se corta en el codigo, que es determinista.
+    """
+    from femiscraper.storage.repository import NoticiaRepository
+
+    n = _noticia_relevante(db_session, make_raw_article, "https://x.cli/sinufem")
+
+    with mock.patch("femiscraper.llm.batch.ExtractorLLM") as m_extractor, \
+            mock.patch.object(
+                NoticiaRepository, "cola_relevantes", return_value=[n]
+            ):
+        m_extractor.return_value._model = "openai/deepseek-v4-flash"
+        m_extractor.return_value.extraer.return_value = ResultadoExtraccion(
+            tipo_caso="no_aplica", confianza=0.98,
+            victima="María", agresor="alguien", vinculo="pareja",
+            modalidad="golpes", departamento="Palpalá",
+        )
+        resumen = extraer_pendientes(db_session)
+
+    db_session.refresh(n)
+    assert not n.victimas
+    assert not n.agresores
+    assert n.vinculo is None
+    assert n.modalidad is None
+    assert n.departamento is None
+    assert resumen["con_ufem"] == 0

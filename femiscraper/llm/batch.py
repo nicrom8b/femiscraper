@@ -14,6 +14,11 @@ from femiscraper.llm.extractor import ExtractorError, ExtractorLLM
 from femiscraper.storage.repository import NoticiaRepository
 from femiscraper.storage.schemas import Agresor, Victima
 
+# Los campos UFEM solo tienen sentido en un caso concreto. Fuera de estos dos
+# el modelo llena los huecos inventando (medido: 3 de 4 rechazadas con victima
+# "Maria", que no figura en el texto), asi que se corta aca.
+TIPOS_CON_UFEM = ("femicidio", "tentativa")
+
 logger = logging.getLogger(__name__)
 
 # Cada cuántas noticias reportar avance (una corrida de 100 tarda ~40 min)
@@ -60,15 +65,18 @@ def extraer_pendientes(
             errores += 1
             continue
 
+        es_caso = resultado.tipo_caso in TIPOS_CON_UFEM
         victimas = (
             [Victima(nombre=resultado.victima, edad=resultado.victima_edad)]
-            if resultado.victima
+            if es_caso and resultado.victima
             else []
         )
         agresores = (
-            [Agresor(nombre=resultado.agresor)] if resultado.agresor else []
+            [Agresor(nombre=resultado.agresor)]
+            if es_caso and resultado.agresor
+            else []
         )
-        campos_ufem = _campos_ufem(resultado)
+        campos_ufem = _campos_ufem(resultado) if es_caso else {}
 
         repo.persistir_extraccion(
             noticia.id,
@@ -92,7 +100,7 @@ def extraer_pendientes(
             no_aplica += 1
         else:
             por_tipo[resultado.tipo_caso] = por_tipo.get(resultado.tipo_caso, 0) + 1
-        if resultado.victima or resultado.agresor:
+        if es_caso and (resultado.victima or resultado.agresor):
             con_ufem += 1
 
     session.commit()
