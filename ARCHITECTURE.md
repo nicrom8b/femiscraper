@@ -44,79 +44,77 @@ endpoint `/health` existe solo para este servicio.
 
 ## High-level data flow
 
-```
-Medios (10) ──scrape──► Postgres (noticias)
-                            │
-              classify ◄────┤  TF-IDF + LR (models/classifier.joblib)
-                            │
-              embed ────────┤  sentence-transformers / Voyage / OpenAI
-                            │  → columna embedding vector(768) + HNSW
-                            ▼
-                     Retriever (RAG)
-                            │
-              ┌─────────────┼─────────────┐
-              ▼             ▼             ▼
-           CLI search    MCP tools    dataset sample
-                         :8001/mcp
+```mermaid
+flowchart TB
+    subgraph ingesta["Ingesta automática — `ingest` (scrape → classify → embed)"]
+        MED[Medios digitales<br/>10 fuentes policiales]
+        SCR[scrape · F2<br/>extracción y normalización]
+        DB[(PostgreSQL<br/>noticias)]
+        CLF[classify · capa 1<br/>ML binario TF-IDF + LR<br/>relevante / irrelevante]
+        EMB[embed · F4<br/>e5-base → pgvector + HNSW]
+    end
+
+    subgraph servicio["Servicio — MCP / RAG"]
+        RET[Retriever<br/>búsqueda semántica coseno]
+        MCP[MCP tools<br/>HTTP Streamable · :8001/mcp]
+        CLI[CLI search · sample · stats]
+    end
+
+    subgraph capa2["Capa 2 — enriquecimiento (paralela, no compuerta)"]
+        EX[extraer · F3c<br/>DeepSeek V4 Flash · tipo_caso + UFEM]
+    end
+
+    MED --> SCR --> DB
+    DB --> CLF
+    CLF -->|"irrelevante — no se indexa"| X[("descartada")]
+    CLF -->|"relevante — compuerta del RAG"| EMB
+    EMB --> RET --> MCP
+    RET --> CLI
+    DB --> EX
+    EX -->|"escribe tipo_caso · victima · agresor · vinculo · modalidad"| DB
+    MCP --> AG[Agentes · chatbot-sv · OpenCode · Claude]
 ```
 
-Orquestación batch: `ingest` = `scrape → classify → embed` (con advisory lock).
+**Dos capas de clasificación, roles distintos:**
+
+- **Capa 1 — `classify` (binaria, ML): es la compuerta del RAG.** Decide `relevante`/`irrelevante`; solo lo `relevante` se embebe e indexa (`pendientes_de_embedding` filtra `clasificacion = 'relevante'`). Es masiva, reproducible y corre con el joblib local.
+- **Capa 2 — `extraer` (LLM): enriquece, no gatea.** Corre sobre las mismas `relevante`, en paralelo o a demanda, y escribe `tipo_caso` + campos UFEM (`victimas`, `agresores`, `vinculo`, `modalidad`, …). Una noticia entra al RAG tenga o no `tipo_caso`.
+
+Orquestación batch: `ingest` = `scrape → classify → embed` (con advisory lock
+de Postgres anti-solapamiento). El `extraer` (capa 2) **no** está en ese
+orquestador: corre aparte, bajo demanda (decisión de scope — se puede sumar como
+stage al pipeline).
 
 ---
 
 ## Project Structure
 
-```
-femiscraper/
-├── femiscraper/
-│   ├── main.py              # CLI: scrape, stats, sample, embed, search,
-│   │                        #      mcp-serve, train, classify, ingest
-│   ├── config.py            # Settings (pydantic-settings)
-│   ├── ingest.py            # IngestPipeline, advisory_lock, format_resumen
-│   ├── scrapers/            # 10 scrapers + BaseScraper + ScraperRunner
-│   ├── pipeline/            # cleaner, normalizer
-│   ├── dataset/             # DatasetSampler → CSV etiquetado
-│   ├── classifier/          # TF-IDF + LogisticRegression
-│   │   ├── trainer.py       # ClassifierTrainer (CSV → joblib)
-│   │   ├── predictor.py     # Predictor (carga joblib)
-│   │   └── batch.py         # classify_pending() compartido CLI/ingest
-│   ├── embeddings/          # Embedder ABC + local/voyage/openai + pipeline
-│   ├── rag/
-│   │   ├── retriever.py     # Retriever, RetrievedDoc, RetrievalResult
-│   │   ├── filters.py       # RAGFilters + CLASIFICACIONES_VALIDAS
-│   │   └── eval/            # BM25 baseline, eval_set, metrics
-│   ├── mcp_server/
-│   │   ├── server.py        # FastMCP + tools + /health
-│   │   ├── deps.py          # session_factory, build_retriever
-│   │   └── schemas.py       # Pydantic I/O de tools
-│   └── storage/
-│       ├── db.py            # engine + SessionLocal
-│       ├── models.py        # Noticia ORM
-│       ├── repository.py    # NoticiaRepository + GuardarResult
-│       └── schemas.py       # schemas JSONB
-├── alembic/versions/
-│   ├── 0001_initial.py
-│   ├── 0002_pgvector.py
-│   └── 0003_hnsw_index.py
-├── tests/                   # scrapers, pipeline, storage, dataset,
-│                            # embeddings, classifier, rag, mcp_server, CLI
-├── scripts/
-│   ├── crontab              # jobs del scheduler (BusyBox crond)
-│   ├── setup_e5_model.sh    # descarga e5-base vía curl (proxy-friendly)
-│   ├── backup_db.sh / restore_db.sh
-│   └── validate_sources.py
-├── docs/
-│   ├── mcp-client-config.md           # OpenCode / Claude Desktop
-│   ├── mcp-chatbot-sv-conexion.md     # contrato chatbot-sv ↔ MCP
-│   ├── adr/0001-monolito-modular.md
-│   └── …
-├── models/                  # classifier.joblib (no versionado; se entrena)
-├── data/                    # rag_eval_set.yaml, datasets
-├── docker-compose.yml
-├── Dockerfile               # targets: batch | serve | scheduler
-├── opencode.json / .mcp.json
-├── pyproject.toml
-└── .env.example
+```mermaid
+flowchart TB
+    ROOT[femiscraper/]
+    ROOT --> MAIN["femiscraper/"]
+    ROOT --> ALEMBIC["alembic/versions/"]
+    ROOT --> TESTS["tests/"]
+    ROOT --> SCRIPTS["scripts/"]
+    ROOT --> DOCS["docs/"]
+    ROOT --> MISC["models/ · data/ · docker-compose.yml · Dockerfile<br/>pyproject.toml · .env.example · opencode.json"]
+
+    MAIN --> M1["main.py — CLI: scrape · stats · sample · embed · search<br/>mcp-serve · train · classify · ingest · extraer"]
+    MAIN --> M2["config.py — Settings (pydantic-settings)"]
+    MAIN --> M3["ingest.py — IngestPipeline · advisory_lock · format_resumen"]
+    MAIN --> M4["scrapers/ — 10 scrapers + BaseScraper + ScraperRunner"]
+    MAIN --> M5["pipeline/ — cleaner · normalizer"]
+    MAIN --> M6["dataset/ — DatasetSampler → CSV etiquetado"]
+    MAIN --> M7["classifier/ — capa 1 · TF-IDF + LR<br/>trainer · predictor · batch"]
+    MAIN --> M8["llm/ — capa 2 · extractor · schemas · prompt<br/>evaluacion · batch (extraer)"]
+    MAIN --> M9["embeddings/ — Embedder ABC · local/voyage/openai · pipeline"]
+    MAIN --> M10["rag/ — retriever · filters · eval/"]
+    MAIN --> M11["mcp_server/ — server · deps · schemas"]
+    MAIN --> M12["storage/ — db · models · repository · schemas"]
+
+    ALEMBIC --> AL1["0001_initial · 0002_pgvector · 0003_hnsw<br/>0004_clasificacion_binaria · 0005_score_tipo_caso<br/>0006_llm_fields"]
+    SCRIPTS --> SC1["crontab · setup_e5_model.sh · backup/restore · validate_sources.py"]
+    DOCS --> DC1["mcp-client-config · mcp-chatbot-sv-conexion<br/>adr/0001-monolito-modular · …"]
 ```
 
 ---
@@ -399,6 +397,7 @@ CLI: `search "query" [--top-k] [--fuente] [--clasificacion] [--fecha-*] [--outpu
 | `mcp-serve` | Uvicorn FastMCP (`--host`, `--port`, `--model`) |
 | `train` | Entrena clasificador TF-IDF+LR desde CSV |
 | `classify` | Clasifica `sin_clasificar` con joblib |
+| `extraer` | **Capa 2 LLM** — `tipo_caso` + UFEM sobre relevantes (`--dry-run`, `--limit`, `--force`, `--todas`) |
 | `ingest` | `scrape → classify → embed` (`--retries`, `--backoff-base`, …) |
 
 ### `ingest` (`femiscraper/ingest.py`)
@@ -428,10 +427,13 @@ docker compose run --rm ingest-job         # una ingesta
 
 ### Scheduler → ingest-job
 
-```
-scheduler (TZ=America/Argentina/Jujuy, crond)
-  → docker compose run --rm ingest-job   # socket Docker montado
-      → ingest: scrape → classify → embed
+```mermaid
+flowchart LR
+    SCH[scheduler<br/>TZ=America/Argentina/Jujuy<br/>BusyBox crond]
+    CRON[/scripts/crontab<br/>06:00 · 13:00 hora de Jujuy/]
+    IJ["docker compose run --rm<br/>ingest-job"]
+    PIP["ingest:<br/>scrape → classify → embed"]
+    SCH --> CRON --> IJ --> PIP
 ```
 
 BusyBox crond: path absoluto en `scripts/crontab` (no soporta `VAR=` ni hereda
@@ -458,6 +460,10 @@ en Alpine.
 | `MCP_PATH` | str | `/mcp` | Path streamable HTTP |
 | `VOYAGE_API_KEY` | SecretStr | None | Embeddings Voyage (opc.) |
 | `OPENAI_API_KEY` | SecretStr | None | Embeddings OpenAI (opc.) |
+| `LLM_MODEL` | str | `openai/deepseek-v4-flash` | Capa 2 — modelo LLM (`extraer`) |
+| `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Capa 2 — proveedor OpenCode Go |
+| `OPENCODE_GO_API_KEY` | SecretStr | None | Capa 2 — key LLM (gitignored) |
+| `LLM_UMBRAL_CONFIANZA` | float | `0.0` | Capa 2 — umbral de abstención |
 
 ---
 

@@ -14,6 +14,18 @@ Extrae, normaliza y almacena noticias policiales de 10 medios digitales de Jujuy
 
 Basado en la metodología de la tesis doctoral Gómez (2023).
 
+```mermaid
+flowchart LR
+    MED[10 medios<br/>policiales de Jujuy] --> SCR["scrape (F2)"]
+    SCR --> CLF["classify · capa 1<br/>ML binario<br/>relevante / irrelevante"]
+    CLF -->|relevante| EMB["embed (F4)<br/>e5-base → pgvector"]
+    EMB --> RAG[Índice RAG]
+    RAG --> MCP["MCP tools<br/>:8001/mcp"]
+    MCP --> AG[Agentes<br/>· chatbot-sv<br/>· OpenCode · Claude]
+    CLF -->|"irrelevante — descartada"| X(("✕"))
+    RAG -.-> EX["extraer · capa 2 (LLM)<br/>tipo_caso + campos UFEM<br/>paralela, no compuerta"]
+```
+
 ## Quick Start
 
 ```bash
@@ -49,6 +61,10 @@ uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
 
 # 10. Ingesta orquestada: scrape -> classify -> embed en una sola invocación (ideal para cron)
 uv run python -m femiscraper.main ingest --retries 1
+
+# 11. Capa 2 (enriquecimiento): tipo_caso + campos UFEM vía LLM (requiere extra [llm] + OPENCODE_GO_API_KEY)
+uv run python -m femiscraper.main extraer --dry-run         # contar cola de relevantes sin tipo_caso
+uv run python -m femiscraper.main extraer --limit 200       # corrida parcial
 ```
 
 ## Docker: imágenes batch y serve
@@ -72,6 +88,8 @@ curl -f http://localhost:8001/health
 ```
 
 Para instalar el extra `ml` (`sentence-transformers`) en desarrollo local: `uv sync --extra ml`. Sin el extra, `embed`/`search`/`mcp-serve` fallan con un mensaje accionable en vez de un `ImportError` crudo.
+
+La **capa 2** (`tipo_caso` + campos UFEM) usa un LLM (`DeepSeek V4 Flash` vía OpenCode Go) y requiere el extra `[llm]` + `OPENCODE_GO_API_KEY` en `.env`: `uv sync --extra llm`. No bloquea el RAG: es enriquecimiento sobre las noticias `relevante`. Ver [ARCHITECTURE.md § Capa 2](ARCHITECTURE.md#capa-2--tipo_caso--campos-ufem-vía-llm-2026-08-30).
 
 ## Operación: ingesta programada (scheduler)
 
@@ -105,6 +123,7 @@ Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost
 - **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
 - **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
 - **F5/F6 (RAG + MCP):** retrieval semántico y servidor MCP HTTP Streamable
+- **Capa 2 (`tipo_caso` + UFEM):** vía LLM (`DeepSeek V4 Flash`/OpenCode Go) — subcomando `extraer`; F1 macro 0.908 contra las 73 etiquetas doradas ([detalle](ARCHITECTURE.md#capa-2--tipo_caso--campos-ufem-vía-llm-2026-08-30))
 - **Ingesta orquestada:** subcomando `ingest` — `IngestPipeline` con retry/backoff, lock anti-solapamiento y resumen para cron
 - **Scheduler:** servicios `ingest-job`/`scheduler` en docker-compose — ingesta automática 2×/día (06:00 y 13:00 hora de Jujuy) sin crontab del host
 
