@@ -165,8 +165,38 @@ def test_ingest_stage_extraer_con_key_resume() -> None:
     with patch("femiscraper.main.settings") as mock_cfg, \
          patch("femiscraper.main.SessionLocal", return_value=mock_session), \
          patch("femiscraper.llm.batch.extraer_pendientes",
-               return_value={"total": 7, "abstenciones": 2, "errores": 0, "con_ufem": 3}):
+               return_value={"total": 7, "no_aplica": 1, "abstenciones": 2,
+                             "errores": 0, "con_ufem": 3}):
         mock_cfg.OPENCODE_GO_API_KEY = "sk-test"
         detalle = _ingest_stage_extraer()
 
-    assert detalle == {"total": 7, "abstenciones": 2, "errores_llm": 0, "con_ufem": 3}
+    assert detalle == {
+        "total": 7, "no_aplica": 1, "abstenciones": 2,
+        "errores_llm": 0, "con_ufem": 3,
+    }
+
+
+def test_ingest_stage_extraer_reporta_no_aplica(monkeypatch) -> None:
+    """El resumen diario tiene que mostrar los rechazos de la capa 2.
+
+    Es la señal de cuántos falsos positivos deja pasar la capa 1.
+    """
+    from femiscraper.main import _ingest_stage_extraer
+
+    monkeypatch.setattr(
+        "femiscraper.main.settings.OPENCODE_GO_API_KEY", "sk-test"
+    )
+    monkeypatch.setattr(
+        "femiscraper.llm.batch.extraer_pendientes",
+        lambda *a, **k: {
+            "total": 5,
+            "por_tipo_caso": {"contexto": 3},
+            "no_aplica": 1,
+            "abstenciones": 1,
+            "con_ufem": 0,
+            "errores": 0,
+        },
+    )
+    detalle = _ingest_stage_extraer()
+    assert detalle["no_aplica"] == 1
+    assert detalle["abstenciones"] == 1

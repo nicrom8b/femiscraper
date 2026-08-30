@@ -26,22 +26,40 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
   pareja", "amenazó con detonar una garrafa", "prometía matar a su familia",
   "intentó secuestrar tras golpear"). La víctima está viva.
 - `contexto`: cobertura **del fenómeno de la violencia de género** que NO es un
-  caso individual consumado ni tentativa: marchas (Ni Una Menos), leyes y normativa, políticas públicas,
+  caso individual consumado ni tentativa: marchas (Ni Una Menos), leyes y
+  normativa, políticas públicas,
   estadísticas de observatorios, entrevistas temáticas, detenciones por
   violencia de género SIN amenaza/agresión homicida (p.ej. incumplimiento de
   perimetral, detención por denuncia genérica, allanamiento por VG),
   fallecimiento no vinculado a femicidio de la cobertura del tema.
-- `no_aplica`: la noticia **no trata sobre violencia de género contra mujeres**.
-  Llegó hasta acá por un error del filtro anterior (capa 1). Ejemplos reales del
-  corpus: amenazas de muerte a un político varón, detención de un abogado por
-  una captura internacional, un juicio por la desaparición de un niño, la muerte
-  de un bebé en un hospital, una nota deportiva. Aunque el hecho sea violento,
-  grave o incluya una amenaza homicida, si **la víctima no es una mujer atacada
-  por razones de género** y el artículo **no cubre el fenómeno de la violencia
-  de género**, es `no_aplica`.
+- `no_aplica`: la noticia **no tiene ninguna relación con violencia contra
+  mujeres ni con violencia de género**. Llegó hasta acá por un error del filtro
+  anterior (capa 1). Ejemplos reales del corpus: amenazas de muerte a un
+  político varón, detención de un abogado por una captura internacional, un
+  juicio por la desaparición de un niño, la muerte de un bebé en un hospital,
+  una nota deportiva.
 - Respuesta válida: `femicidio`, `tentativa`, `contexto`, `no_aplica`. Usá
-  `no_aplica` cuando estés **seguro** de que la noticia es ajena al tema; usá
   `null` + `requiere_revision: true` solo cuando **dudes de verdad**.
+
+> [!warning] `no_aplica` es la excepción, no el default
+> Antes de responder `no_aplica`, verificá que se cumplan **las tres**
+> condiciones:
+> 1. No hay ninguna **mujer víctima de violencia** en la noticia.
+> 2. El texto **no menciona** femicidio, violencia de género, violencia
+>    familiar, abuso sexual, trata, ni una investigación por esos delitos.
+> 3. La noticia **no cubre el fenómeno** (marchas, leyes, estadísticas,
+>    políticas públicas, casos judiciales del tema).
+>
+> Si **alguna** de las tres falla, la respuesta es `contexto` (o
+> `femicidio`/`tentativa` si corresponde), **nunca** `no_aplica`. Ante la duda
+> entre `contexto` y `no_aplica`, elegí SIEMPRE `contexto`.
+>
+> Estos titulares **SÍ** son del tema (ninguno es `no_aplica`): "Triple
+> femicidio en Florencio Varela", "Acusado de violencia de género apareció
+> muerto dentro de su auto", "Detenidos por amenazar de muerte a una joven",
+> "Un adolescente apuñaló a su madre más de 20 veces", "El MPA desestimó un
+> femicidio", "Rescataron a una menor víctima de trata", "Encontraron el cuerpo
+> de una joven en su casa", "Denunció que fue apuñalada por una amiga".
 
 > [!important] Límite tentativa vs contexto
 > Una **amenaza homicida explícita** o **agresión física grave con intención de

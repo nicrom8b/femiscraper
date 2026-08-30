@@ -466,6 +466,7 @@ def _ingest_stage_extraer() -> dict[str, int]:
             resumen = extraer_pendientes(session, solo_pendientes=True)
         return {
             "total": resumen["total"],
+            "no_aplica": resumen["no_aplica"],
             "abstenciones": resumen["abstenciones"],
             "errores_llm": resumen["errores"],
             "con_ufem": resumen["con_ufem"],

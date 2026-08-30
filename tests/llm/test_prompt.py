@@ -32,3 +32,18 @@ def test_prompt_enumera_las_cuatro_respuestas_validas():
     prompt = cargar_prompt()
     for valor in ("femicidio", "tentativa", "contexto", "no_aplica"):
         assert f"`{valor}`" in prompt
+
+
+def test_prompt_acota_no_aplica_con_condiciones_explicitas():
+    """`no_aplica` tiene que ser la excepción, no el default.
+
+    Regresión medida contra las 73 doradas: con la primera redacción el modelo
+    mandó 12 casos legítimos a `no_aplica` (incluido un titular que decía
+    "Triple femicidio"), y el F1 macro cayó de 0.908 a 0.821.
+    """
+    prompt = cargar_prompt()
+    # desempate explícito hacia contexto
+    assert "elegí SIEMPRE `contexto`" in prompt
+    # los términos que vetan un no_aplica
+    for termino in ("femicidio", "violencia de género", "abuso sexual", "trata"):
+        assert termino in prompt
