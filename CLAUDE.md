@@ -58,14 +58,17 @@ Todos usan `session.verify = False` — los medios tienen certs SSL auto-firmado
 ### Requisito previo
 
 ```bash
-docker compose up -d postgres   # Postgres en localhost:5432
+docker compose up -d postgres   # Postgres en localhost:5432 (bind a 127.0.0.1)
 ```
+
+> Las credenciales de Postgres **no** se hardcodean en `docker-compose.yml`: se
+> leen de `.env` (`POSTGRES_PASSWORD` y `DB_URL`). Ver `.env.example`.
 
 ### Primer setup (una vez)
 
 ```bash
 uv sync                          # instala dependencias
-cp .env.example .env             # configuración local
+cp .env.example .env             # configuración local (incluye POSTGRES_PASSWORD)
 uv run alembic upgrade head      # crea tabla noticias + enums + índices
 ```
 
@@ -131,7 +134,8 @@ uv run python /tmp/eval_llm_capa2.py /tmp/pred.json
 
 - La key NO se commitea (`.env` gitignored + `SecretStr`).
 - El prompt es versionado: `data/prompt_ufem.md` — cualquier cambio requiere
-  re-evaluar contra las 73 (`docs/capa2-llm.md`).
+  re-evaluar contra las 73 (`docs/capa2-llm.md`). El prompt incluye la advertencia
+  de que los delitos sexuales por sí solos **no** son `femicidio`/`tentativa`.
 - Reversión: `DELETE WHERE score_tipo_caso IS NOT NULL` borra lo automático.
 
 ### Migraciones de schema

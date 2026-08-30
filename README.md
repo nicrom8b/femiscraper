@@ -29,14 +29,14 @@ flowchart LR
 ## Quick Start
 
 ```bash
-# 1. Levantar Postgres
+# 1. Configurar entorno (primera vez)
+cp .env.example .env   # incluye POSTGRES_PASSWORD y DB_URL — no hardcodear credenciales en docker-compose.yml
+
+# 2. Levantar Postgres
 docker compose up -d postgres
 
-# 2. Instalar dependencias
+# 3. Instalar dependencias
 uv sync
-
-# 3. Configurar entorno
-cp .env.example .env
 
 # 4. Crear schema
 uv run alembic upgrade head
@@ -70,6 +70,10 @@ uv run python -m femiscraper.main extraer --limit 200       # corrida parcial
 ## Docker: imágenes batch y serve
 
 El `Dockerfile` es multi-stage con dos targets — ver [ARCHITECTURE.md § Deployment](ARCHITECTURE.md#deployment) y el [ADR 0001](docs/adr/0001-monolito-modular.md) para la justificación.
+
+> **Credenciales y puertos:** `docker-compose.yml` lee `POSTGRES_PASSWORD` y
+> `DB_URL` desde `.env` (no hardcodea credenciales). Los servicios `postgres` y
+> `femiscraper-mcp` se publican solo en `127.0.0.1` — no quedan expuestos a la red.
 
 ```bash
 # Build manual de cada imagen
@@ -135,7 +139,7 @@ Ver [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Guía de desarrollo
 
-Ver [CLAUDE.md](CLAUDE.md) — convenciones, comandos y workflow OpenSpec.
+Ver [AGENTS.md](AGENTS.md) y [CLAUDE.md](CLAUDE.md) — convenciones, comandos y workflow OpenSpec.
 
 ## No eliminar
 
@@ -144,4 +148,4 @@ Ver [CLAUDE.md](CLAUDE.md) — convenciones, comandos y workflow OpenSpec.
 | `openspec/` | Specs y historial de changes del proyecto |
 | `alembic/versions/` | Historial de migraciones de schema |
 | `tests/fixtures/html/` | Snapshots HTML para tests unitarios |
-| `CLAUDE.md` | Instrucciones para Claude Code |
+| `CLAUDE.md` / `AGENTS.md` | Instrucciones para agentes (Claude Code / OpenSpec) |

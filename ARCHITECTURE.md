@@ -163,6 +163,9 @@ curl -sf http://localhost:8001/health
 - Imagen target `serve` (incluye extra `ml`).
 - Volume `hf_cache` para no re-descargar el modelo e5 en cada restart.
 - Healthcheck: `curl -f http://localhost:8001/health` (`start_period: 30s`).
+- En `docker-compose.yml`, `postgres` y `femiscraper-mcp` se publican solo en
+  `127.0.0.1` (no expuestos a la red). Las credenciales (`POSTGRES_PASSWORD`,
+  `DB_URL`) se leen de `.env`, no se hardcodean en el compose.
 
 Integración con chatbot Siempre Vivas: ver
 [`docs/mcp-chatbot-sv-conexion.md`](docs/mcp-chatbot-sv-conexion.md).  
@@ -425,6 +428,12 @@ docker compose --profile cron up -d scheduler
 docker compose run --rm ingest-job         # una ingesta
 ```
 
+> Las credenciales de Postgres (`POSTGRES_PASSWORD`, `DB_URL`) se leen de `.env`
+> (el servicio `postgres` usa `env_file: .env` y `POSTGRES_PASSWORD:
+> ${POSTGRES_PASSWORD}`). Los puertos de `postgres` y `femiscraper-mcp` están
+> bindeados a `127.0.0.1`. Requisito: tener `.env` configurado (`cp
+> .env.example .env`) antes del primer `docker compose up`.
+
 ### Scheduler → ingest-job
 
 ```mermaid
@@ -464,6 +473,10 @@ en Alpine.
 | `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Capa 2 — proveedor OpenCode Go |
 | `OPENCODE_GO_API_KEY` | SecretStr | None | Capa 2 — key LLM (gitignored) |
 | `LLM_UMBRAL_CONFIANZA` | float | `0.0` | Capa 2 — umbral de abstención |
+
+> `POSTGRES_PASSWORD` no es un setting de `config.py`: es la variable que
+> `docker-compose.yml` pasa al contenedor `postgres` (leída desde `.env`). El
+> `DB_URL` para el host usa la misma contraseña (`…://femiscraper:<pass>@localhost:5432/…`).
 
 ---
 
@@ -513,4 +526,4 @@ en Alpine.
 | `docs/mcp-chatbot-sv-conexion.md` | Red Docker, env, handshake, checklist chatbot |
 | `docs/adr/0001-monolito-modular.md` | Decisión de empaquetado |
 | `openspec/specs/` | Contratos EARS por capability |
-| `CLAUDE.md` / `README.md` | Setup diario y comandos |
+| `AGENTS.md` / `CLAUDE.md` / `README.md` | Guías de desarrollo, convenciones y setup diario |
