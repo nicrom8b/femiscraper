@@ -21,29 +21,47 @@ métrica de la capa 2 anterior.
 
 ## Evaluación contra las 73 doradas (coberturas sin abstención forzada)
 
-| Métrica | ML (resultado negativo) | LLM v1 (prompt original) | **LLM v2 (prompt recalibrado)** |
-|---|---:|---:|---:|
-| F1 macro | 0.813 | 0.800 | **0.908** |
-| Precisión `femicidio` | 0.683 | 0.920 | **0.920** |
-| Precisión `tentativa` | — | 1.000 | **1.000** |
-| Precisión `contexto` | — | 0.697 | **0.833** |
-| Recall `femicidio` | — | 0.958 | **0.958** |
-| Recall `tentativa` | — | 0.500 | **0.842** |
-| Recall `contexto` | — | 0.920 | **0.909** |
-| Cobertura | 49% | 92% | **89%** |
-| Abstenciones (tipo_caso None) | — | 6 | 8 |
+| Métrica | ML (negativo) | LLM v1 | LLM v2 | **LLM v5 (actual)** |
+|---|---:|---:|---:|---:|
+| F1 macro | 0.813 | 0.800 | 0.908 | **0.928** |
+| Precisión `femicidio` | 0.683 | 0.920 | 0.920 | **0.962** |
+| Precisión `tentativa` | — | 1.000 | 1.000 | **1.000** |
+| Precisión `contexto` | — | 0.697 | 0.833 | **0.867** |
+| Recall `femicidio` | — | 0.958 | 0.958 | **0.962** |
+| Recall `tentativa` | — | 0.500 | 0.842 | **0.810** |
+| Recall `contexto` | — | 0.920 | 0.909 | **1.000** |
+| Cobertura | 49% | 92% | 89% | **100%** |
+| Abstenciones (`tipo_caso` None) | — | 6 | 8 | **0** |
+| Rechazos erróneos (`no_aplica`) | — | — | — | **0** |
 
-### Matriz de confusión v2 (real → predicho; orden: femicidio, tentativa, contexto)
+> [!important] v2 y v5 no se miden sobre la misma base
+> El 0.908 de la v2 está calculado sobre **65 de las 73** doradas: las otras 8
+> las descartaba como "abstenciones", pero en realidad eran el bug de la §
+> siguiente — el modelo devolvía `null` porque el prompt no tenía categoría
+> para ellas. La v5 evalúa **las 73** y además corrige 2 etiquetas doradas mal
+> puestas. Es mejor en todos los ejes, no solo en el F1.
+
+### Matriz de confusión v5 (real → predicho; orden: femicidio, tentativa, contexto)
 
 ```
-[[23, 0, 1],
- [ 0, 16, 3],
- [ 2, 0, 20]]
+[[25,  0,  1],
+ [ 1, 17,  3],
+ [ 0,  0, 26]]
 ```
 
-**Confusión crítica `femicidio ↔ tentativa`: esencialmente nula** (0 tentativas
-como femicidio; 1 femicidio como contexto). Es la confusión que la Decisión 2
-del design original señalaba como la que corrompe el conteo.
+**Confusión crítica `femicidio ↔ tentativa`: 1 caso** (una tentativa leída como
+femicidio: un adolescente que apuñaló a su madre, que sobrevivió). Es la
+confusión que la Decisión 2 del design original señalaba como la que corrompe el
+conteo, y se mantiene marginal. El punto más débil es el **recall de
+`tentativa` (0.810)**: 3 tentativas caen a `contexto`.
+
+### Correcciones al eval set
+
+Las doradas se contradecían: **6** notas de la cobertura judicial del femicidio
+de Tamara Fierro etiquetadas `femicidio` y **2** casi idénticas como `contexto`.
+Por decisión de la Dra. Gómez (2026-08-30) la cobertura judicial de un femicidio
+confirmado es `femicidio`, así que los ids **2467** y **2478** se corrigieron.
+Distribución final: **26 femicidio / 21 tentativa / 26 contexto**.
 
 ### Evaluación de campos UFEM
 
@@ -81,8 +99,16 @@ la precisión de `contexto` de 0.70→0.83.
 - **Persistencia:** `persistir_extraccion()` escribe `tipo_caso`, `score_tipo_caso`,
   `llm_model`, `llm_fecha_extraccion`, JSONB (`victimas`, `agresores`,
   `lugares`) y campos UFEM. Las 73 manuales NO se sobrescriben sin `--force`.
-- **Abstención:** el modelo marca `requiere_revision` / `tipo_caso=None` cuando
-  duda (8/73 en eval) → quedan en la cola de revisión manual vía `score_tipo_caso`.
+- **Tres salidas** (migración `0007`): clasificación (`femicidio`/`tentativa`/
+  `contexto`, queda `relevante` e indexada), **rechazo** (`no_aplica` → degrada a
+  `irrelevante` y borra el embedding, sale del índice RAG) y **duda**
+  (`tipo_caso=NULL` + `requiere_revision=true`, va a revisión manual).
+- **La capa 2 es también el segundo filtro** (decisión de dirección 2026-08-30):
+  cuando detecta un falso positivo de la capa 1, lo corrige. El `tipo_caso`
+  `no_aplica` se conserva para que el rechazo sea auditable y reversible.
+- **Umbral:** `LLM_UMBRAL_CONFIANZA = 0.6`. Estuvo en 0.0 hasta el 2026-08-30
+  (código y `.env` del server), con lo cual la abstención por duda era
+  inalcanzable: `confianza < 0.0` nunca se cumple.
 
 ## Reproducibilidad / auditoría
 
