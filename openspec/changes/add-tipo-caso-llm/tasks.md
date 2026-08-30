@@ -26,9 +26,9 @@
 
 ## 5. Evaluación contra etiquetas doradas
 
-- [ ] 5.1 Test en `tests/llm/test_evaluacion.py`: `evaluar_extraccion(procesados: list[dict])` reporta cobertura, precisión por clase sobre no-abstenidas, F1 macro y P/R de víctima/agresor sobre muestra
-- [ ] 5.2 Test: abstención reduce cobertura pero sube precisión (comportamiento esperado)
-- [ ] 5.3 Implementar `femiscraper/llm/evaluacion.py` reutilizando métricas de `evaluacion_tipo_caso.py` (4)
+- [x] 5.1 Test en `tests/llm/test_evaluacion.py`: `evaluar_extraccion(procesados: list[dict])` reporta cobertura, precisión por clase sobre no-abstenidas, F1 macro y P/R de víctima/agresor sobre muestra
+- [x] 5.2 Test: abstención reduce cobertura pero sube precisión (comportamiento esperado)
+- [x] 5.3 Implementar `femiscraper/llm/evaluacion.py` reutilizando métricas de `evaluacion_tipo_caso.py` (4)
 - [ ] 5.4 Correr contra `dataset_tipo_caso.csv` (73) con el LLM real (`--dry-run --limit 73`) y registrar el reporte en `docs/capa2-llm.md` (cobertura, precisión por clase, F1 macro, P/R UFEM, modelo+fecha). **Punto de decisión:** si la precisión `femicidio` no supera la del ML (0.683) o el F1 macro no supera 0.813, documentar y evaluar recalibrar prompt/umbral antes de proseguir
 
 ## 6. Repository y persistencia
@@ -42,11 +42,11 @@
 
 ## 7. CLI extraer
 
-- [ ] 7.1 Test en `tests/test_cli_extraer.py`: `extraer --help` enumera `--model`, `--umbral`, `--limit`, `--dry-run`, `--force`; `--dry-run` no persiste; sin key → exit 1 con mensaje que apunta a `.env`; resumen incluye abstenciones y UFEM
-- [ ] 7.2 Test: `--limit N` procesa a lo más N noticias
-- [ ] 7.3 Correr — fallan
-- [ ] 7.4 Implementar el subcomando `extraer` en `femiscraper/main.py` (dry-run → conteo y distribución; corrida real → persistencia + resumen con abstenciones y UFEM)
-- [ ] 7.5 Correr — verdes + `ruff check`
+- [x] 7.1 Test en `tests/test_cli_extraer.py`: `extraer --help` enumera `--model`, `--umbral`, `--limit`, `--dry-run`, `--force`; `--dry-run` no persiste; sin key → exit 1 con mensaje que apunta a `.env`; resumen incluye abstenciones y UFEM
+- [x] 7.2 Test: `--limit N` procesa a lo más N noticias
+- [x] 7.3 Correr — fallan
+- [x] 7.4 Implementar el subcomando `extraer` en `femiscraper/main.py` (dry-run → conteo y distribución; corrida real → persistencia + resumen con abstenciones y UFEM)
+- [x] 7.5 Correr — verdes + `ruff check`
 
 ## 8. Corrida de producción
 

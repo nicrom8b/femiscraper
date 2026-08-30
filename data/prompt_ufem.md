@@ -19,15 +19,28 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
   condena, investigación de un femicidio confirmado, o cobertura posterior del
   caso. NO incluye muertes que la Justicia descartó como femicidio.
 - `tentativa`: una mujer sobrevivió a un ataque con intención de matarla por
-  razones de género (agresión con lesiones graves, fuego, arma, estrangulamiento,
-  etc. con intención homicida). La víctima está viva.
+  razones de género. Incluye: agresión física grave con intención homicida
+  (golpes que ponen en riesgo la vida, fuego, arma, estrangulamiento, asfixia),
+  **o amenaza EXPLÍCITA de matar** en contexto de violencia de género que
+  derivó en intervención policial/judicial (p.ej. "amenazó con matar a su
+  pareja", "amenazó con detonar una garrafa", "prometía matar a su familia",
+  "intentó secuestrar tras golpear"). La víctima está viva.
 - `contexto`: cobertura del fenómeno que NO es un caso individual consumado ni
   tentativa: marchas (Ni Una Menos), leyes y normativa, políticas públicas,
   estadísticas de observatorios, entrevistas temáticas, detenciones por
-  violencia de género sin intento homicida, fallecimiento no vinculado a
-  femicidio de la cobertura del tema.
+  violencia de género SIN amenaza/agresión homicida (p.ej. incumplimiento de
+  perimetral, detención por denuncia genérica, allanamiento por VG),
+  fallecimiento no vinculado a femicidio de la cobertura del tema.
 - Respuesta válida: `femicidio`, `tentativa`, `contexto`. Si no podés clasificar,
   devolvé `null` y `requiere_revision: true`.
+
+> [!important] Límite tentativa vs contexto
+> Una **amenaza homicida explícita** o **agresión física grave con intención de
+> matar** (aunque el agresor haya sido detenido antes de consumarla) es
+> `tentativa`. Una detención/denuncia de violencia de género **sin** esos
+> elementos es `contexto`. Si el artículo solo dice "violencia de género" o
+> "incumplimiento de perimetral" sin mencionar amenaza de muerte ni agresión
+> homicida, preferí `contexto`.
 
 ## Reglas de extracción UFEM
 
