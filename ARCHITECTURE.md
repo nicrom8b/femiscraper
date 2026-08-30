@@ -110,7 +110,7 @@ flowchart TB
     MAIN --> M11["mcp_server/ — server · deps · schemas"]
     MAIN --> M12["storage/ — db · models · repository · schemas"]
 
-    ALEMBIC --> AL1["0001_initial · 0002_pgvector · 0003_hnsw<br/>0004_clasificacion_binaria · 0005_score_tipo_caso<br/>0006_llm_fields"]
+    ALEMBIC --> AL1["0001_initial · 0002_pgvector · 0003_hnsw<br/>0004_clasificacion_binaria · 0005_score_tipo_caso<br/>0006_llm_fields · 0007_no_aplica_y_revision"]
     SCRIPTS --> SC1["crontab · setup_e5_model.sh · backup/restore · validate_sources.py"]
     DOCS --> DC1["mcp-client-config · mcp-chatbot-sv-conexion<br/>adr/0001-monolito-modular · …"]
 ```
@@ -332,7 +332,19 @@ uv run python -m femiscraper.main extraer --limit 200      # corrida parcial
 uv run python -m femiscraper.main extraer --force          # sobrescribir manuales
 ```
 
-- Abstención por confianza: `confianza < umbral` → `tipo_caso=None`, `requiere_revision=True` (cola manual vía `score_tipo_caso`).
+La capa 2 distingue **tres** salidas, no dos (migración `0007`):
+
+| Salida | `tipo_caso` | `requiere_revision` | Significado |
+|---|---|---|---|
+| Clasificación | `femicidio` / `tentativa` / `contexto` | `false` | Es un caso del tema |
+| **Rechazo** | `no_aplica` | `false` | No es violencia de género — falso positivo de la capa 1 |
+| **Duda** | `NULL` | `true` | El modelo no pudo decidir (`confianza < LLM_UMBRAL_CONFIANZA`) → revisión manual |
+
+Rechazo y duda eran indistinguibles antes de `0007`: ambos dejaban `tipo_caso`
+en NULL, y como la cola miraba solo `tipo_caso IS NULL`, las ya procesadas
+volvían a la cola en cada corrida. `cola_relevantes(solo_pendientes=True)` ahora
+exige además `llm_model IS NULL`.
+
 - Las 73 anotadas a mano **no** se sobrescriben sin `--force` (invariante `tipo_caso IS NOT NULL ⟹ relevante`).
 - Auditoría por fila: `llm_model` + `llm_fecha_extraccion` (migración `0006`).
 
@@ -470,7 +482,7 @@ en Alpine.
 | `LLM_MODEL` | str | `openai/deepseek-v4-flash` | Capa 2 — modelo LLM (`extraer`) |
 | `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Capa 2 — proveedor OpenCode Go |
 | `OPENCODE_GO_API_KEY` | SecretStr | None | Capa 2 — key LLM (gitignored) |
-| `LLM_UMBRAL_CONFIANZA` | float | `0.0` | Capa 2 — umbral de abstención |
+| `LLM_UMBRAL_CONFIANZA` | float | `0.6` | Capa 2 — piso de confianza para asignar `tipo_caso`; por debajo va a revisión manual |
 
 > `POSTGRES_PASSWORD` no es un setting de `config.py`: es la variable que
 > `docker-compose.yml` pasa al contenedor `postgres` (leída desde `.env`). El
