@@ -195,3 +195,9 @@ def test_resumen_muestra_rechazos_y_dudas_por_separado():
     assert "no_aplica: 2" in salida
     assert "abstenciones (revisión manual): 1" in salida
     assert "contexto: 5" in salida
+
+
+def test_extraer_help_documenta_reset_llm():
+    res = _run_extraer("--help")
+    assert res.returncode == 0
+    assert "--reset-llm" in res.stdout

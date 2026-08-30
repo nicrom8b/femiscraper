@@ -396,6 +396,22 @@ def cmd_extraer(args: argparse.Namespace) -> None:
 
     with SessionLocal() as session:
         repo = NoticiaRepository(session)
+
+        if args.reset_llm:
+            pendientes = len(list(
+                session.scalars(
+                    select(Noticia).where(Noticia.llm_model.is_not(None))
+                )
+            ))
+            if args.dry_run:
+                print(f"Filas a resetear (extraidas por el LLM): {pendientes}")
+                print("Las etiquetas manuales (llm_model IS NULL) no se tocan.")
+                return
+            n = repo.resetear_extraccion_llm()
+            session.commit()
+            print(f"Reset de la capa 2: {n} filas devueltas a la cola.")
+            return
+
         candidatas = list(
             repo.cola_relevantes(
                 solo_pendientes=not args.todas, limit=args.limit
@@ -566,6 +582,7 @@ def main() -> None:
     p_extraer.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar la cola, no extraer")
     p_extraer.add_argument("--force", action="store_true", help="Sobrescribir noticias ya sub-clasificadas (manuales incluidas)")
     p_extraer.add_argument("--todas", action="store_true", help="Incluir todas las relevantes (default: solo sin tipo_caso)")
+    p_extraer.add_argument("--reset-llm", action="store_true", dest="reset_llm", help="Devolver a la cola lo extraido por el LLM (no toca las manuales) y salir")
     p_extraer.set_defaults(func=cmd_extraer)
 
     p_ingest = sub.add_parser("ingest", help="Orquestar pipeline scrape -> classify -> embed")

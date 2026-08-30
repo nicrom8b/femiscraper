@@ -237,6 +237,33 @@ class NoticiaRepository:
             stmt = stmt.limit(limit)
         yield from self._session.scalars(stmt)
 
+    def resetear_extraccion_llm(self) -> int:
+        """Devuelve a la cola todo lo que extrajo el LLM. No toca lo manual.
+
+        Sirve para re-correr la capa 2 con una versión nueva del prompt y dejar
+        el corpus con una sola versión. Las etiquetas manuales se distinguen
+        porque tienen `llm_model IS NULL`.
+
+        Deshace también la degradación del segundo filtro: las `no_aplica`
+        vuelven a `relevante`. El embedding no se restaura acá — lo regenera el
+        stage `embed` del `ingest`.
+        """
+        noticias = list(
+            self._session.scalars(
+                select(Noticia).where(Noticia.llm_model.is_not(None))
+            )
+        )
+        for noticia in noticias:
+            if noticia.tipo_caso == "no_aplica":
+                noticia.clasificacion = "relevante"
+            noticia.tipo_caso = None
+            noticia.score_tipo_caso = None
+            noticia.llm_model = None
+            noticia.llm_fecha_extraccion = None
+            noticia.requiere_revision = None
+        self._session.flush()
+        return len(noticias)
+
     def persistir_extraccion(
         self,
         id: int,

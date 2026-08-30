@@ -236,3 +236,41 @@ def test_clasificacion_normal_no_toca_capa1_ni_embedding(db_session, make_raw_ar
     db_session.flush()
     assert n.clasificacion == "relevante"
     assert n.embedding is not None
+
+
+def test_resetear_extraccion_llm_solo_toca_lo_automatico(db_session, make_raw_article):
+    """Devuelve a la cola lo que extrajo el LLM, sin tocar las etiquetas manuales."""
+    manual = _crear(db_session, make_raw_article, "https://a.com/man", tipo_caso="femicidio")
+    auto = _crear(db_session, make_raw_article, "https://a.com/auto")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        auto.id, tipo_caso="contexto", score_tipo_caso=0.9,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+
+    n = repo.resetear_extraccion_llm()
+    db_session.flush()
+
+    assert n == 1
+    assert auto.tipo_caso is None and auto.llm_model is None
+    assert auto.score_tipo_caso is None
+    # la manual queda intacta
+    assert manual.tipo_caso == "femicidio"
+
+
+def test_resetear_devuelve_las_no_aplica_a_relevante(db_session, make_raw_article):
+    """El reset tiene que poder deshacer la degradación del segundo filtro."""
+    n = _crear(db_session, make_raw_article, "https://a.com/reset-na")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id, tipo_caso="no_aplica", score_tipo_caso=0.95,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+    assert n.clasificacion == "irrelevante"
+
+    repo.resetear_extraccion_llm()
+    db_session.flush()
+    assert n.clasificacion == "relevante"
+    assert n.tipo_caso is None
