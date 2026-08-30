@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+os.environ.setdefault("LITELLM_LOG", "WARNING")
+
 from sqlalchemy import func, select
 
 from femiscraper.config import settings

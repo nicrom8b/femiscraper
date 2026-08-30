@@ -303,6 +303,40 @@ uv run python -m femiscraper.main train --csv data/….csv --output models/class
 
 El `.joblib` **no** va a git; hay que entrenarlo antes de builds que corran `ingest`.
 
+### Capa 2 — `tipo_caso` + campos UFEM vía LLM (2026-08-30)
+
+> El sub-clasificador estadístico de capa 2 dio **resultado negativo** (precisión
+> `femicidio` 0.683 < 0.90 con 73 ejemplos — ver `docs/subclasificador-tipo-caso.md`).
+> La capa 2 se implementa con **DeepSeek V4 Flash vía OpenCode Go** (el mismo
+> modelo del sv-chatbot, ADR-001 del vault): clasifica `tipo_caso` y extrae los
+> campos UFEM en una sola pasada. Evaluación contra las 73 doradas: F1 macro
+> **0.908**, precisión `femicidio` **0.92**, cobertura **89%** (`docs/capa2-llm.md`).
+
+`femiscraper/llm/`:
+
+| Pieza | Rol |
+|---|---|
+| `ExtractorLLM` | 1 llamada/noticia (LiteLLM, temperature 0.1) → `ResultadoExtraccion` (JSON validado con Pydantic) |
+| `schemas.py` | `ResultadoExtraccion`: `tipo_caso`, `confianza`, `requiere_revision`, campos UFEM + flags interseccionales |
+| `prompt.py` | Lee el prompt versionado `data/prompt_ufem.md` |
+| `evaluacion.py` | Mide el LLM contra `dataset_tipo_caso.csv` (73 doradas): cobertura, precisión/recall/F1 por clase, UFEM |
+| `batch.py` | `extraer_pendientes()`: cola de relevantes sin `tipo_caso` → extractor → persistencia |
+
+Settings: `LLM_MODEL` (default `openai/deepseek-v4-flash`), `LLM_BASE_URL`
+(`https://opencode.ai/zen/go/v1`), `OPENCODE_GO_API_KEY`, `LLM_UMBRAL_CONFIANZA`.
+
+Uso:
+
+```bash
+uv run python -m femiscraper.main extraer --dry-run        # contar cola
+uv run python -m femiscraper.main extraer --limit 200      # corrida parcial
+uv run python -m femiscraper.main extraer --force          # sobrescribir manuales
+```
+
+- Abstención por confianza: `confianza < umbral` → `tipo_caso=None`, `requiere_revision=True` (cola manual vía `score_tipo_caso`).
+- Las 73 anotadas a mano **no** se sobrescriben sin `--force` (invariante `tipo_caso IS NOT NULL ⟹ relevante`).
+- Auditoría por fila: `llm_model` + `llm_fecha_extraccion` (migración `0006`).
+
 ---
 
 ## Dataset Layer

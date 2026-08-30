@@ -101,6 +101,39 @@ uv run ruff check femiscraper/ tests/
 uv run alembic check
 ```
 
+### Capa 2 (tipo_caso + UFEM) vía LLM
+
+El sub-clasificador ML de `tipo_caso` dio **resultado negativo** (ver
+`docs/subclasificador-tipo-caso.md`). La capa 2 usa **DeepSeek V4 Flash vía
+OpenCode Go** (mismo modelo del sv-chatbot, ADR-001 del vault; F1 macro 0.908
+contra las 73 doradas — `docs/capa2-llm.md`). Requiere el extra `[llm]` y la key
+en `.env`:
+
+```bash
+uv sync --extra llm
+cp .env.example .env   # incluye OPENCODE_GO_API_KEY, LLM_MODEL, LLM_BASE_URL
+```
+
+```bash
+# Contar la cola de relevantes sin tipo_caso:
+uv run python -m femiscraper.main extraer --dry-run
+
+# Corrida parcial (persiste tipo_caso + campos UFEM):
+uv run python -m femiscraper.main extraer --limit 200
+
+# Corrida completa / sobrescribir manuales (cuidado):
+uv run python -m femiscraper.main extraer
+uv run python -m femiscraper.main extraer --force
+
+# Re-evaluar contra las 73 doradas (tras editar data/prompt_ufem.md):
+uv run python /tmp/eval_llm_capa2.py /tmp/pred.json
+```
+
+- La key NO se commitea (`.env` gitignored + `SecretStr`).
+- El prompt es versionado: `data/prompt_ufem.md` — cualquier cambio requiere
+  re-evaluar contra las 73 (`docs/capa2-llm.md`).
+- Reversión: `DELETE WHERE score_tipo_caso IS NOT NULL` borra lo automático.
+
 ### Migraciones de schema
 
 ```bash
