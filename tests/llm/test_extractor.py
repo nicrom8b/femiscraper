@@ -117,3 +117,28 @@ def test_extraer_batch_no_aborta_en_error(extractor, monkeypatch):
     assert resultados[1][1] is None
     assert resultados[1][2] is not None
     assert resultados[2][1].tipo_caso == "contexto"
+
+def test_umbral_por_defecto_permite_abstencion_real(extractor, monkeypatch):
+    """Con el umbral por defecto, una confianza baja tiene que abstenerse.
+
+    Regresión: con `LLM_UMBRAL_CONFIANZA = 0.0` la condición `confianza < umbral`
+    era inalcanzable y la abstención por duda nunca se disparaba en producción.
+    """
+    def fake_completion(**kwargs):
+        return _RespuestaFalsa('{"tipo_caso": "femicidio", "confianza": 0.3}')
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    r = extractor.extraer("Titulo dudoso", "contenido ambiguo")
+    assert r.tipo_caso is None
+    assert r.requiere_revision is True
+
+
+def test_no_aplica_no_se_convierte_en_abstencion(extractor, monkeypatch):
+    """Un rechazo con confianza alta se conserva como `no_aplica`."""
+    def fake_completion(**kwargs):
+        return _RespuestaFalsa('{"tipo_caso": "no_aplica", "confianza": 0.95}')
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    r = extractor.extraer("Amenazas a un politico", "nada que ver con VG")
+    assert r.tipo_caso == "no_aplica"
+    assert r.requiere_revision is False

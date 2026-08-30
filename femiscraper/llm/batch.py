@@ -19,23 +19,26 @@ def extraer_pendientes(
     umbral: float | None = None,
     force: bool = False,
     model: str | None = None,
-    solo_sin_tipo_caso: bool = True,
+    solo_pendientes: bool = True,
 ) -> dict[str, int]:
     """Extrae `tipo_caso` + UFEM de las relevantes en cola.
 
-    Devuelve conteos: {por_tipo_caso, abstenciones, errores, total, con_ufem}.
-    Sin key configurada → `ExtractorError` (exit 1 en el CLI).
+    Devuelve conteos: {por_tipo_caso, no_aplica, abstenciones, errores, total,
+    con_ufem}. `no_aplica` son rechazos del modelo (la noticia no es violencia
+    de género: falso positivo de la capa 1); `abstenciones` son dudas que quedan
+    para revisión manual. Sin key configurada → `ExtractorError` (exit 1 en CLI).
     """
     repo = NoticiaRepository(session)
     extractor = ExtractorLLM(umbral_confianza=umbral, model=model)
 
     noticias = list(repo.cola_relevantes(
-        solo_sin_tipo_caso=solo_sin_tipo_caso, limit=limit
+        solo_pendientes=solo_pendientes, limit=limit
     ))
 
     total = 0
     con_ufem = 0
     abstenciones = 0
+    no_aplica = 0
     errores = 0
     por_tipo: dict[str, int] = {}
 
@@ -65,12 +68,17 @@ def extraer_pendientes(
             agresores=agresores,
             lugares=None,
             campos_ufem=campos_ufem,
+            requiere_revision=resultado.requiere_revision,
             force=force,
         )
 
         total += 1
-        if resultado.tipo_caso is None or resultado.requiere_revision:
+        if resultado.tipo_caso is None:
+            # duda del modelo: queda para revisión manual
             abstenciones += 1
+        elif resultado.tipo_caso == "no_aplica":
+            # rechazo: no es violencia de género, no es un tipo de caso
+            no_aplica += 1
         else:
             por_tipo[resultado.tipo_caso] = por_tipo.get(resultado.tipo_caso, 0) + 1
         if resultado.victima or resultado.agresor:
@@ -80,6 +88,7 @@ def extraer_pendientes(
     return {
         "total": total,
         "por_tipo_caso": por_tipo,
+        "no_aplica": no_aplica,
         "abstenciones": abstenciones,
         "errores": errores,
         "con_ufem": con_ufem,
@@ -106,3 +115,16 @@ def _campos_ufem(resultado) -> dict:
         if valor is not None:
             campos[campo] = valor
     return campos
+
+def format_resumen_extraccion(resumen: dict) -> str:
+    """Resumen legible de una corrida de extracción (capa 2)."""
+    lineas = [f"Extracción completada: {resumen['total']} noticias"]
+    for clase, count in sorted(
+        resumen["por_tipo_caso"].items(), key=lambda x: -x[1]
+    ):
+        lineas.append(f"  {clase}: {count}")
+    lineas.append(f"  no_aplica: {resumen['no_aplica']}")
+    lineas.append(f"  abstenciones (revisión manual): {resumen['abstenciones']}")
+    lineas.append(f"  con campos UFEM: {resumen['con_ufem']}")
+    lineas.append(f"  errores: {resumen['errores']}")
+    return "\n".join(lineas)

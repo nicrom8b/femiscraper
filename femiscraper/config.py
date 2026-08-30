@@ -22,7 +22,10 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "openai/deepseek-v4-flash"
     LLM_BASE_URL: str = "https://opencode.ai/zen/go/v1"
     OPENCODE_GO_API_KEY: SecretStr | None = None
-    LLM_UMBRAL_CONFIANZA: float = 0.0
+    # Piso de confianza para asignar `tipo_caso`. Por debajo, el resultado
+    # queda como duda (`tipo_caso=NULL`, `requiere_revision=True`) para
+    # revisión manual. En 0.0 la abstención era inalcanzable.
+    LLM_UMBRAL_CONFIANZA: float = 0.6
 
     model_config = SettingsConfigDict(
         env_file=".env",

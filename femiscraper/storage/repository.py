@@ -217,17 +217,21 @@ class NoticiaRepository:
 
     def cola_relevantes(
         self,
-        solo_sin_tipo_caso: bool = False,
+        solo_pendientes: bool = False,
         limit: int | None = None,
     ) -> Iterator[Noticia]:
         """Cola de noticias `relevante` para extracción LLM (spec storage).
 
-        Excluye `irrelevante` y `sin_clasificar`. Opcionalmente restringe a
-        las que aún no tienen `tipo_caso`.
+        Excluye `irrelevante` y `sin_clasificar`. Con `solo_pendientes` deja
+        solo las que nunca pasaron por la capa 2: sin `tipo_caso` (ni manual ni
+        del LLM) y sin `llm_model`. Mirar solo `tipo_caso IS NULL` devolvía una
+        y otra vez las que el LLM ya había marcado como duda.
         """
         stmt = select(Noticia).where(Noticia.clasificacion == "relevante")
-        if solo_sin_tipo_caso:
-            stmt = stmt.where(Noticia.tipo_caso.is_(None))
+        if solo_pendientes:
+            stmt = stmt.where(
+                Noticia.tipo_caso.is_(None), Noticia.llm_model.is_(None)
+            )
         stmt = stmt.order_by(Noticia.fecha.desc())
         if limit is not None:
             stmt = stmt.limit(limit)
@@ -240,6 +244,7 @@ class NoticiaRepository:
         tipo_caso: str | None,
         score_tipo_caso: float | None,
         llm_model: str,
+        requiere_revision: bool | None = None,
         victimas: list[Victima] | None = None,
         agresores: list[Agresor] | None = None,
         lugares: list[Lugar] | None = None,
@@ -269,6 +274,7 @@ class NoticiaRepository:
         if tipo_caso is not None:
             noticia.tipo_caso = tipo_caso
         noticia.score_tipo_caso = score_tipo_caso
+        noticia.requiere_revision = requiere_revision
         noticia.llm_model = llm_model
         noticia.llm_fecha_extraccion = datetime.now(timezone.utc)
 

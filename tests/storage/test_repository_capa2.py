@@ -33,11 +33,11 @@ def test_cola_relevantes_excluye_irrelevantes(db_session, make_raw_article):
     assert rel.url in urls
 
 
-def test_cola_relevantes_solo_sin_tipo_caso(db_session, make_raw_article):
+def test_cola_relevantes_solo_pendientes(db_session, make_raw_article):
     ya = _crear(db_session, make_raw_article, "https://a.com/1", tipo_caso="femicidio")
     sin = _crear(db_session, make_raw_article, "https://a.com/2")
     repo = NoticiaRepository(db_session)
-    urls = {n.url for n in repo.cola_relevantes(solo_sin_tipo_caso=True)}
+    urls = {n.url for n in repo.cola_relevantes(solo_pendientes=True)}
     assert ya.url not in urls
     assert sin.url in urls
 
@@ -125,3 +125,56 @@ def test_persistir_rechaza_irrelevante(db_session, make_raw_article):
             score_tipo_caso=0.9,
             llm_model="x",
         )
+
+def test_persistir_no_aplica_saca_la_noticia_de_la_cola(db_session, make_raw_article):
+    """Un rechazo explícito se persiste y no vuelve a la cola en la corrida siguiente."""
+    n = _crear(db_session, make_raw_article, "https://a.com/na")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso="no_aplica",
+        score_tipo_caso=0.95,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+    assert n.tipo_caso == "no_aplica"
+    urls = {x.url for x in repo.cola_relevantes(solo_pendientes=True)}
+    assert n.url not in urls
+
+
+def test_persistir_guarda_requiere_revision(db_session, make_raw_article):
+    """La duda del modelo queda registrada y es distinguible de un rechazo."""
+    n = _crear(db_session, make_raw_article, "https://a.com/duda")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso=None,
+        score_tipo_caso=0.3,
+        llm_model="openai/deepseek-v4-flash",
+        requiere_revision=True,
+    )
+    db_session.flush()
+    assert n.tipo_caso is None
+    assert n.requiere_revision is True
+
+
+def test_cola_pendientes_excluye_las_ya_procesadas_por_el_llm(db_session, make_raw_article):
+    """Una abstención por duda no se reprocesa en cada corrida.
+
+    Regresión: la cola miraba solo `tipo_caso IS NULL`, así que las noticias que
+    el LLM ya había visto y dejado en NULL volvían a la cola indefinidamente.
+    """
+    dudosa = _crear(db_session, make_raw_article, "https://a.com/vista")
+    nueva = _crear(db_session, make_raw_article, "https://a.com/nueva")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        dudosa.id,
+        tipo_caso=None,
+        score_tipo_caso=0.3,
+        llm_model="openai/deepseek-v4-flash",
+        requiere_revision=True,
+    )
+    db_session.flush()
+    urls = {x.url for x in repo.cola_relevantes(solo_pendientes=True)}
+    assert dudosa.url not in urls
+    assert nueva.url in urls

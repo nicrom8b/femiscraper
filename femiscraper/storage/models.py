@@ -55,11 +55,15 @@ class Noticia(Base):
             "femicidio",
             "tentativa",
             "contexto",
+            # rechazo explícito del LLM: no es violencia de género (migración 0007)
+            "no_aplica",
             name="tipo_caso_enum",
         ),
         nullable=True,
     )
     score_tipo_caso = Column(Float, nullable=True)
+    # Duda del LLM: `tipo_caso` queda NULL y la noticia va a revisión manual
+    requiere_revision = Column(Boolean, nullable=True)
 
     # Entidades NER (F3)
     victimas = Column(JSONB, nullable=True)

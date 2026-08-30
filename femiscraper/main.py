@@ -388,14 +388,17 @@ def cmd_classify(args: argparse.Namespace) -> None:
 
 def cmd_extraer(args: argparse.Namespace) -> None:
     """Extrae `tipo_caso` + campos UFEM vía LLM sobre las relevantes."""
-    from femiscraper.llm.batch import extraer_pendientes
+    from femiscraper.llm.batch import (
+        extraer_pendientes,
+        format_resumen_extraccion,
+    )
     from femiscraper.llm.extractor import ExtractorError
 
     with SessionLocal() as session:
         repo = NoticiaRepository(session)
         candidatas = list(
             repo.cola_relevantes(
-                solo_sin_tipo_caso=not args.todas, limit=args.limit
+                solo_pendientes=not args.todas, limit=args.limit
             )
         )
         if args.dry_run:
@@ -409,20 +412,13 @@ def cmd_extraer(args: argparse.Namespace) -> None:
                 umbral=args.umbral,
                 force=args.force,
                 model=args.model,
-                solo_sin_tipo_caso=not args.todas,
+                solo_pendientes=not args.todas,
             )
         except ExtractorError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
 
-        print(f"Extracción completada: {resumen['total']} noticias")
-        for clase, count in sorted(
-            resumen["por_tipo_caso"].items(), key=lambda x: -x[1]
-        ):
-            print(f"  {clase}: {count}")
-        print(f"  abstenciones: {resumen['abstenciones']}")
-        print(f"  con campos UFEM: {resumen['con_ufem']}")
-        print(f"  errores: {resumen['errores']}")
+        print(format_resumen_extraccion(resumen))
 
 
 def _ingest_stage_scrape() -> dict[str, int]:
@@ -467,7 +463,7 @@ def _ingest_stage_extraer() -> dict[str, int]:
 
     try:
         with SessionLocal() as session:
-            resumen = extraer_pendientes(session, solo_sin_tipo_caso=True)
+            resumen = extraer_pendientes(session, solo_pendientes=True)
         return {
             "total": resumen["total"],
             "abstenciones": resumen["abstenciones"],

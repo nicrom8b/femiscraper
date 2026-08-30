@@ -45,12 +45,17 @@ def evaluar_clasificacion(
     y_true: list[str] = []
     y_pred: list[str] = []
     n_abst = 0
+    n_no_aplica = 0
     for dorada, pred in zip(doradas, predicciones):
         tipo = pred.get("tipo_caso")
         confianza = pred.get("confianza", 0.0)
         if tipo is None or confianza < umbral:
             n_abst += 1
             continue
+        # `no_aplica` no es abstención: sobre las doradas (todas casos reales)
+        # es un error de clasificación y tiene que pesar en el recall.
+        if tipo == "no_aplica":
+            n_no_aplica += 1
         y_true.append(dorada["tipo_caso"])
         y_pred.append(tipo)
 
@@ -60,6 +65,7 @@ def evaluar_clasificacion(
         return {
             "n": n,
             "n_abstenciones": n,
+            "n_no_aplica": 0,
             "cobertura": 0.0,
             "f1_macro": 0.0,
             "precision_por_clase": {c: 0.0 for c in CLASES_TIPO_CASO},
@@ -77,6 +83,7 @@ def evaluar_clasificacion(
     return {
         "n": n,
         "n_abstenciones": n_abst,
+        "n_no_aplica": n_no_aplica,
         "cobertura": cobertura,
         "precision_por_clase": dict(zip(labels, [float(p) for p in prec])),
         "recall_por_clase": dict(zip(labels, [float(r) for r in rec])),

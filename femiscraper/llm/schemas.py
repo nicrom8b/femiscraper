@@ -10,7 +10,10 @@ from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, Field
 
-TipoCaso: TypeAlias = Literal["femicidio", "tentativa", "contexto"]
+# `no_aplica`: la noticia no trata violencia de género contra mujeres —
+# rechazo explícito del modelo (falso positivo de la capa 1). Distinto de
+# `None`, que es duda y va a revisión manual.
+TipoCaso: TypeAlias = Literal["femicidio", "tentativa", "contexto", "no_aplica"]
 
 Vinculo: TypeAlias = Literal[
     "pareja", "ex_pareja", "familiar", "conocido", "vecino", "empleador",

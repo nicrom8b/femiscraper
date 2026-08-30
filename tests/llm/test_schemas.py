@@ -41,3 +41,16 @@ def test_resultado_vacio_por_defecto():
     assert r.tipo_caso is None
     assert r.requiere_revision is False
     assert r.victima is None
+
+def test_no_aplica_es_tipo_caso_valido():
+    """Rechazo explícito: la noticia no es un caso de violencia de género.
+
+    Distinto de `None`, que significa duda del modelo.
+    """
+    r = ResultadoExtraccion.model_validate({
+        "tipo_caso": "no_aplica",
+        "confianza": 0.95,
+        "requiere_revision": False,
+    })
+    assert r.tipo_caso == "no_aplica"
+    assert r.requiere_revision is False

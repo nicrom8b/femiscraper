@@ -8,6 +8,24 @@ from femiscraper.llm.batch import extraer_pendientes
 from femiscraper.llm.schemas import ResultadoExtraccion
 
 
+# `extraer_pendientes` hace commit (es un batch job), así que el rollback del
+# fixture `db_session` no alcanza: las filas de estos tests hay que borrarlas.
+_PREFIJO_URL = "https://x.cli/"
+
+
+@pytest.fixture(autouse=True)
+def limpiar_noticias_de_prueba(db_session):
+    yield
+    from sqlalchemy import delete
+
+    from femiscraper.storage.models import Noticia
+
+    db_session.execute(
+        delete(Noticia).where(Noticia.url.like(f"{_PREFIJO_URL}%"))
+    )
+    db_session.commit()
+
+
 def _run_extraer(*args):
     return subprocess.run(
         [sys.executable, "-m", "femiscraper.main", "extraer", *args],
@@ -98,3 +116,82 @@ def test_extraer_batch_no_aborta_en_error(db_session, make_raw_article):
 
     assert resumen["total"] == 0
     assert resumen["errores"] == 2
+
+def _noticia_relevante(db_session, make_raw_article, url):
+    from femiscraper.storage.models import Noticia
+    from femiscraper.storage.repository import NoticiaRepository
+
+    NoticiaRepository(db_session).guardar(make_raw_article(url=url))
+    noticia = db_session.query(Noticia).filter_by(url=url).one()
+    noticia.clasificacion = "relevante"
+    db_session.flush()
+    return noticia
+
+
+def test_batch_separa_rechazos_de_dudas(db_session, make_raw_article):
+    """El resumen distingue `no_aplica` (rechazo) de la abstención por duda."""
+    from femiscraper.storage.repository import NoticiaRepository
+
+    rechazo = _noticia_relevante(db_session, make_raw_article, "https://x.cli/na")
+    duda = _noticia_relevante(db_session, make_raw_article, "https://x.cli/duda")
+
+    resultados = {
+        rechazo.id: ResultadoExtraccion(tipo_caso="no_aplica", confianza=0.95),
+        duda.id: ResultadoExtraccion(
+            tipo_caso=None, confianza=0.3, requiere_revision=True
+        ),
+    }
+
+    with mock.patch("femiscraper.llm.batch.ExtractorLLM") as m_extractor, \
+            mock.patch.object(
+                NoticiaRepository, "cola_relevantes", return_value=[rechazo, duda]
+            ):
+        m_extractor.return_value._model = "openai/deepseek-v4-flash"
+        m_extractor.return_value.extraer.side_effect = [
+            resultados[rechazo.id],
+            resultados[duda.id],
+        ]
+        resumen = extraer_pendientes(db_session)
+
+    assert resumen["no_aplica"] == 1
+    assert resumen["abstenciones"] == 1
+    assert "no_aplica" not in resumen["por_tipo_caso"]
+
+
+def test_batch_persiste_la_duda_como_requiere_revision(db_session, make_raw_article):
+    """La duda queda marcada en la fila, no solo contada en el resumen."""
+    from femiscraper.storage.repository import NoticiaRepository
+
+    duda = _noticia_relevante(db_session, make_raw_article, "https://x.cli/duda2")
+
+    with mock.patch("femiscraper.llm.batch.ExtractorLLM") as m_extractor, \
+            mock.patch.object(
+                NoticiaRepository, "cola_relevantes", return_value=[duda]
+            ):
+        m_extractor.return_value._model = "openai/deepseek-v4-flash"
+        m_extractor.return_value.extraer.return_value = ResultadoExtraccion(
+            tipo_caso=None, confianza=0.3, requiere_revision=True
+        )
+        extraer_pendientes(db_session)
+
+    db_session.refresh(duda)
+    assert duda.tipo_caso is None
+    assert duda.requiere_revision is True
+    assert duda.llm_model == "openai/deepseek-v4-flash"
+
+
+def test_resumen_muestra_rechazos_y_dudas_por_separado():
+    """El operador tiene que ver cuántas se rechazaron vs cuántas quedaron dudosas."""
+    from femiscraper.llm.batch import format_resumen_extraccion
+
+    salida = format_resumen_extraccion({
+        "total": 10,
+        "por_tipo_caso": {"contexto": 5, "femicidio": 2},
+        "no_aplica": 2,
+        "abstenciones": 1,
+        "con_ufem": 2,
+        "errores": 0,
+    })
+    assert "no_aplica: 2" in salida
+    assert "abstenciones (revisión manual): 1" in salida
+    assert "contexto: 5" in salida

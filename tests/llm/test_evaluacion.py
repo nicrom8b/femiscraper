@@ -57,3 +57,25 @@ def test_evaluar_ufem_empareja_texto():
     assert res[0]["victima_match"] is True
     assert res[0]["agresor_match"] is False
     assert res[1]["victima_match"] is True
+
+def test_no_aplica_sobre_una_dorada_cuenta_como_error_no_como_abstencion():
+    """Las 73 doradas son todas casos reales: un `no_aplica` ahí es un error.
+
+    Si se contara como abstención, el prompt podría degradarse mandando casos
+    legítimos a `no_aplica` sin que la métrica lo muestre.
+    """
+    doradas = [
+        {"tipo_caso": "contexto"},
+        {"tipo_caso": "femicidio"},
+    ]
+    predicciones = [
+        {"tipo_caso": "no_aplica", "confianza": 0.95},
+        {"tipo_caso": "femicidio", "confianza": 0.95},
+    ]
+    r = evaluar_clasificacion(doradas, predicciones)
+
+    assert r["n_abstenciones"] == 0
+    assert r["cobertura"] == 1.0
+    # el contexto mal mandado a no_aplica se pierde como recall de contexto
+    assert r["recall_por_clase"]["contexto"] == 0.0
+    assert r["n_no_aplica"] == 1

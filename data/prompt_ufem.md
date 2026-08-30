@@ -25,14 +25,23 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
   derivó en intervención policial/judicial (p.ej. "amenazó con matar a su
   pareja", "amenazó con detonar una garrafa", "prometía matar a su familia",
   "intentó secuestrar tras golpear"). La víctima está viva.
-- `contexto`: cobertura del fenómeno que NO es un caso individual consumado ni
-  tentativa: marchas (Ni Una Menos), leyes y normativa, políticas públicas,
+- `contexto`: cobertura **del fenómeno de la violencia de género** que NO es un
+  caso individual consumado ni tentativa: marchas (Ni Una Menos), leyes y normativa, políticas públicas,
   estadísticas de observatorios, entrevistas temáticas, detenciones por
   violencia de género SIN amenaza/agresión homicida (p.ej. incumplimiento de
   perimetral, detención por denuncia genérica, allanamiento por VG),
   fallecimiento no vinculado a femicidio de la cobertura del tema.
-- Respuesta válida: `femicidio`, `tentativa`, `contexto`. Si no podés clasificar,
-  devolvé `null` y `requiere_revision: true`.
+- `no_aplica`: la noticia **no trata sobre violencia de género contra mujeres**.
+  Llegó hasta acá por un error del filtro anterior (capa 1). Ejemplos reales del
+  corpus: amenazas de muerte a un político varón, detención de un abogado por
+  una captura internacional, un juicio por la desaparición de un niño, la muerte
+  de un bebé en un hospital, una nota deportiva. Aunque el hecho sea violento,
+  grave o incluya una amenaza homicida, si **la víctima no es una mujer atacada
+  por razones de género** y el artículo **no cubre el fenómeno de la violencia
+  de género**, es `no_aplica`.
+- Respuesta válida: `femicidio`, `tentativa`, `contexto`, `no_aplica`. Usá
+  `no_aplica` cuando estés **seguro** de que la noticia es ajena al tema; usá
+  `null` + `requiere_revision: true` solo cuando **dudes de verdad**.
 
 > [!important] Límite tentativa vs contexto
 > Una **amenaza homicida explícita** o **agresión física grave con intención de
@@ -82,6 +91,12 @@ Para `contexto`, todos los campos UFEM van en `null` / listas vacías.
 - `requiere_revision`: `true` si `confianza` es baja o si hay ambigüedad real
   (p.ej. "posible femicidio" sin confirmar, hecho fuera de Jujuy dudoso).
   `false` cuando el caso es claro.
+
+> [!important] No confundas rechazo con duda
+> `no_aplica` con `confianza` alta = "estoy seguro de que esto no es del tema".
+> `tipo_caso: null` + `requiere_revision: true` = "no sé decidir". Son cosas
+> distintas: la primera cierra la noticia, la segunda la manda a revisión
+> humana. No devuelvas `null` para decir que la noticia es ajena al tema.
 
 ## Formato de salida
 
