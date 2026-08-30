@@ -142,3 +142,24 @@ def test_no_aplica_no_se_convierte_en_abstencion(extractor, monkeypatch):
     r = extractor.extraer("Amenazas a un politico", "nada que ver con VG")
     assert r.tipo_caso == "no_aplica"
     assert r.requiere_revision is False
+
+
+def test_la_llamada_al_llm_lleva_timeout(extractor, monkeypatch):
+    """Sin timeout, un cuelgue del proveedor deja el lote esperando para siempre.
+
+    Es el riesgo real del `ingest` desatendido (06:00/13:00) y de las corridas
+    de produccion largas.
+    """
+    capturado = {}
+
+    def fake_completion(**kwargs):
+        capturado.update(kwargs)
+        return _RespuestaFalsa('{"tipo_caso": "contexto", "confianza": 0.9}')
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    extractor.extraer("Titulo", "contenido")
+
+    assert capturado.get("timeout") is not None
+    assert capturado["timeout"] > 0
+    # reintentos del proveedor ante fallo transitorio
+    assert capturado.get("num_retries", 0) >= 1

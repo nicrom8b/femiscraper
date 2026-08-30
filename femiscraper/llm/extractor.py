@@ -57,6 +57,8 @@ class ExtractorLLM:
             messages=mensajes,
             temperature=0.1,
             max_tokens=4096,
+            timeout=settings.LLM_TIMEOUT,
+            num_retries=settings.LLM_NUM_RETRIES,
         )
         contenido = resp.choices[0].message.content
         if not isinstance(contenido, str):

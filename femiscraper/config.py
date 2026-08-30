@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # queda como duda (`tipo_caso=NULL`, `requiere_revision=True`) para
     # revisión manual. En 0.0 la abstención era inalcanzable.
     LLM_UMBRAL_CONFIANZA: float = 0.6
+    # Corte por llamada. Sin timeout, un cuelgue del proveedor deja el lote
+    # (y el `ingest` desatendido) esperando indefinidamente.
+    LLM_TIMEOUT: float = 120.0
+    LLM_NUM_RETRIES: int = 2
 
     model_config = SettingsConfigDict(
         env_file=".env",

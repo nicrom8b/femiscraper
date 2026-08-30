@@ -201,3 +201,29 @@ def test_extraer_help_documenta_reset_llm():
     res = _run_extraer("--help")
     assert res.returncode == 0
     assert "--reset-llm" in res.stdout
+
+
+def test_batch_loguea_progreso(db_session, make_raw_article, caplog):
+    """Una corrida de 100 tarda ~40 min sin decir en cuál va. Que loguee."""
+    import logging
+
+    from femiscraper.storage.repository import NoticiaRepository
+
+    noticias = [
+        _noticia_relevante(db_session, make_raw_article, f"https://x.cli/p{i}")
+        for i in range(12)
+    ]
+
+    with mock.patch("femiscraper.llm.batch.ExtractorLLM") as m_extractor, \
+            mock.patch.object(
+                NoticiaRepository, "cola_relevantes", return_value=noticias
+            ):
+        m_extractor.return_value._model = "openai/deepseek-v4-flash"
+        m_extractor.return_value.extraer.return_value = ResultadoExtraccion(
+            tipo_caso="contexto", confianza=0.9
+        )
+        with caplog.at_level(logging.INFO, logger="femiscraper.llm.batch"):
+            extraer_pendientes(db_session)
+
+    mensajes = [r.getMessage() for r in caplog.records]
+    assert any("10/12" in m for m in mensajes), mensajes

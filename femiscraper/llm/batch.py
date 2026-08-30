@@ -6,11 +6,18 @@ Una noticia fallida no aborta el lote; se registra y se sigue.
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from femiscraper.llm.extractor import ExtractorError, ExtractorLLM
 from femiscraper.storage.repository import NoticiaRepository
 from femiscraper.storage.schemas import Agresor, Victima
+
+logger = logging.getLogger(__name__)
+
+# Cada cuántas noticias reportar avance (una corrida de 100 tarda ~40 min)
+_CADA = 10
 
 
 def extraer_pendientes(
@@ -42,10 +49,14 @@ def extraer_pendientes(
     errores = 0
     por_tipo: dict[str, int] = {}
 
-    for noticia in noticias:
+    total_cola = len(noticias)
+    for i, noticia in enumerate(noticias, 1):
+        if i % _CADA == 0:
+            logger.info("capa 2: %d/%d procesadas", i, total_cola)
         try:
             resultado = extractor.extraer(noticia.titulo, noticia.contenido)
-        except ExtractorError:
+        except ExtractorError as exc:
+            logger.warning("capa 2: fallo la noticia id=%s: %s", noticia.id, exc)
             errores += 1
             continue
 

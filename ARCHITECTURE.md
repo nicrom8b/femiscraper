@@ -493,6 +493,8 @@ en Alpine.
 | `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Capa 2 — proveedor OpenCode Go |
 | `OPENCODE_GO_API_KEY` | SecretStr | None | Capa 2 — key LLM (gitignored) |
 | `LLM_UMBRAL_CONFIANZA` | float | `0.6` | Capa 2 — piso de confianza para asignar `tipo_caso`; por debajo va a revisión manual |
+| `LLM_TIMEOUT` | float | `120.0` | Capa 2 — corte por llamada al LLM (segundos) |
+| `LLM_NUM_RETRIES` | int | `2` | Capa 2 — reintentos ante fallo transitorio del proveedor |
 
 > `POSTGRES_PASSWORD` no es un setting de `config.py`: es la variable que
 > `docker-compose.yml` pasa al contenedor `postgres` (leída desde `.env`). El
