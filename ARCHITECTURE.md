@@ -334,11 +334,21 @@ uv run python -m femiscraper.main extraer --force          # sobrescribir manual
 
 La capa 2 distingue **tres** salidas, no dos (migración `0007`):
 
-| Salida | `tipo_caso` | `requiere_revision` | Significado |
+| Salida | `tipo_caso` | `requiere_revision` | Efecto |
 |---|---|---|---|
-| Clasificación | `femicidio` / `tentativa` / `contexto` | `false` | Es un caso del tema |
-| **Rechazo** | `no_aplica` | `false` | No es violencia de género — falso positivo de la capa 1 |
-| **Duda** | `NULL` | `true` | El modelo no pudo decidir (`confianza < LLM_UMBRAL_CONFIANZA`) → revisión manual |
+| Clasificación | `femicidio` / `tentativa` / `contexto` | `false` | Queda `relevante` e indexada |
+| **Rechazo** | `no_aplica` | `false` | Falso positivo de la capa 1 → **degrada a `irrelevante` y se borra el embedding** (sale del índice RAG) |
+| **Duda** | `NULL` | `true` | `confianza < LLM_UMBRAL_CONFIANZA` → queda `relevante` y va a revisión manual |
+
+La capa 2 funciona entonces como **segundo filtro** además de sub-clasificador
+(decisión de dirección, 2026-08-30): cuando detecta que una noticia no es del
+tema, corrige el error de la capa 1 en vez de dejarlo pasar. El `tipo_caso`
+`no_aplica` se conserva junto a `llm_model` y `score_tipo_caso` para que el
+rechazo sea auditable y reversible.
+
+> El borrado del embedding es necesario, no cosmético: `buscar_por_similitud`
+> define el índice como `embedding IS NOT NULL` y solo aplica el filtro de
+> `clasificacion` si se lo pasan explícitamente.
 
 Rechazo y duda eran indistinguibles antes de `0007`: ambos dejaban `tipo_caso`
 en NULL, y como la cola miraba solo `tipo_caso IS NULL`, las ya procesadas

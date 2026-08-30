@@ -253,9 +253,15 @@ class NoticiaRepository:
     ) -> None:
         """Persiste un resultado de extracción LLM en una transacción.
 
-        Respeta la invariante `tipo_caso IS NOT NULL ⟹ relevante`: solo escribe
-        si la noticia es `relevante`. No sobrescribe `tipo_caso` existente sin
-        `force=True`. Los campos UFEM y JSONB se escriben junto a la clasificación.
+        Invariante: `tipo_caso IN (femicidio, tentativa, contexto) ⟹ relevante`.
+        Solo escribe si la noticia entra como `relevante`. No sobrescribe
+        `tipo_caso` existente sin `force=True`.
+
+        `no_aplica` es la excepción: la capa 2 actúa de segundo filtro y corrige
+        el falso positivo de la capa 1 → degrada `clasificacion` a `irrelevante`
+        y borra el embedding, porque el índice del RAG es `embedding IS NOT NULL`
+        (ver `buscar_por_similitud`). El `tipo_caso` se conserva para auditoría:
+        junto a `llm_model` y `score_tipo_caso` documenta quién lo rechazó.
         """
         noticia = self._session.get(Noticia, id)
         if noticia is None:
@@ -273,6 +279,12 @@ class NoticiaRepository:
 
         if tipo_caso is not None:
             noticia.tipo_caso = tipo_caso
+        if tipo_caso == "no_aplica":
+            # Segundo filtro: no es del tema, sale del corpus relevante y del índice
+            noticia.clasificacion = "irrelevante"
+            noticia.embedding = None
+            noticia.embedding_model = None
+            noticia.embedding_at = None
         noticia.score_tipo_caso = score_tipo_caso
         noticia.requiere_revision = requiere_revision
         noticia.llm_model = llm_model

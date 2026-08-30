@@ -178,3 +178,61 @@ def test_cola_pendientes_excluye_las_ya_procesadas_por_el_llm(db_session, make_r
     urls = {x.url for x in repo.cola_relevantes(solo_pendientes=True)}
     assert dudosa.url not in urls
     assert nueva.url in urls
+
+
+def test_no_aplica_degrada_la_clasificacion_a_irrelevante(db_session, make_raw_article):
+    """La capa 2 actúa como segundo filtro: corrige el falso positivo de la capa 1."""
+    n = _crear(db_session, make_raw_article, "https://a.com/filtro")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso="no_aplica",
+        score_tipo_caso=0.95,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+    assert n.clasificacion == "irrelevante"
+    # el rechazo queda auditable: se sabe que lo decidió el LLM y con qué confianza
+    assert n.tipo_caso == "no_aplica"
+    assert n.llm_model == "openai/deepseek-v4-flash"
+
+
+def test_no_aplica_saca_la_noticia_del_indice_rag(db_session, make_raw_article):
+    """El índice RAG es `embedding IS NOT NULL`, así que hay que borrar el vector.
+
+    Marcar `irrelevante` no alcanza: `buscar_por_similitud` filtra por embedding
+    y solo aplica el filtro de clasificación si se lo pasan.
+    """
+    n = _crear(db_session, make_raw_article, "https://a.com/indice")
+    n.embedding = [0.1] * 768
+    n.embedding_model = "intfloat/multilingual-e5-base"
+    db_session.flush()
+
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso="no_aplica",
+        score_tipo_caso=0.95,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+    assert n.embedding is None
+    assert n.embedding_model is None
+
+
+def test_clasificacion_normal_no_toca_capa1_ni_embedding(db_session, make_raw_article):
+    """Un `contexto` es un caso del tema: sigue relevante y sigue indexado."""
+    n = _crear(db_session, make_raw_article, "https://a.com/ok")
+    n.embedding = [0.1] * 768
+    db_session.flush()
+
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso="contexto",
+        score_tipo_caso=0.9,
+        llm_model="openai/deepseek-v4-flash",
+    )
+    db_session.flush()
+    assert n.clasificacion == "relevante"
+    assert n.embedding is not None
