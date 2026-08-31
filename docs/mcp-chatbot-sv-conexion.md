@@ -4,8 +4,16 @@ Requisitos y datos de conexión para que el chatbot Siempre Vivas
 (`chatbot-sv.duckdns.org`, repo `~/code/chatbot`) consuma el servidor MCP de
 femiscraper.
 
-> Estado actual: femiscraper expone el MCP; el chatbot **aún no tiene cliente
-> MCP** integrado. Este doc es el contrato de integración.
+> **Estado actual (2026-08-31): integrado y en producción.** El chatbot tiene
+> cliente MCP en `my_agent/mcp_client.py` (`build_femiscraper_client()`), lo
+> registra como ToolProvider del agente Strands en `my_agent/agent.py` con
+> prefijo `femiscraper_`, y degrada graceful cuando el MCP no responde. Además
+> **persiste las fuentes de femiscraper** que usó en cada respuesta
+> (`_collect_femiscraper_sources`), que se muestran en el visualizador de
+> conversaciones del staff.
+>
+> Este doc dejó de ser un contrato a futuro y pasó a ser la referencia de
+> conexión de una integración que ya funciona.
 
 Relacionado: `docs/mcp-client-config.md` (clientes genéricos: OpenCode, Claude).
 
