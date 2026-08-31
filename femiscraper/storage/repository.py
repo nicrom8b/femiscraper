@@ -317,6 +317,12 @@ class NoticiaRepository:
         noticia.llm_model = llm_model
         noticia.llm_fecha_extraccion = datetime.now(timezone.utc)
 
+        # Los campos UFEM describen un caso concreto. Sobre `contexto` o
+        # `no_aplica` el modelo los llena inventando (medido: nombres de victima
+        # que no figuran en el texto), asi que se descartan acá también.
+        if tipo_caso not in ("femicidio", "tentativa"):
+            victimas, agresores, lugares, campos_ufem = None, None, None, None
+
         if victimas or agresores or lugares:
             noticia.victimas = [v.model_dump() for v in (victimas or [])]
             noticia.agresores = [a.model_dump() for a in (agresores or [])]

@@ -274,3 +274,27 @@ def test_resetear_devuelve_las_no_aplica_a_relevante(db_session, make_raw_articl
     db_session.flush()
     assert n.clasificacion == "relevante"
     assert n.tipo_caso is None
+
+
+def test_persistir_ignora_ufem_si_no_es_un_caso(db_session, make_raw_article):
+    """El invariante vale tambien en la capa de persistencia, no solo en el batch.
+
+    Cualquier camino que escriba un `no_aplica` o un `contexto` con campos UFEM
+    esta escribiendo datos que el modelo invento (medido en produccion).
+    """
+    n = _crear(db_session, make_raw_article, "https://a.com/ufem-guard")
+    repo = NoticiaRepository(db_session)
+    repo.persistir_extraccion(
+        n.id,
+        tipo_caso="contexto",
+        score_tipo_caso=0.9,
+        llm_model="openai/deepseek-v4-flash",
+        victimas=[Victima(nombre="María", edad=None)],
+        agresores=[Agresor(nombre="alguien")],
+        campos_ufem={"vinculo": "pareja", "modalidad": "golpes"},
+    )
+    db_session.flush()
+    assert not n.victimas
+    assert not n.agresores
+    assert n.vinculo is None
+    assert n.modalidad is None
