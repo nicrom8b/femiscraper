@@ -110,6 +110,40 @@ la precisión de `contexto` de 0.70→0.83.
   (código y `.env` del server), con lo cual la abstención por duda era
   inalcanzable: `confianza < 0.0` nunca se cumple.
 
+## Corrida de producción completa (2026-08-30)
+
+619 noticias, 7 lotes de 100, **2 h 49 min, cero errores**.
+
+| `tipo_caso` | Manual | LLM | Total |
+|---|---:|---:|---:|
+| `no_aplica` | 0 | 244 | **244** |
+| `contexto` | 26 | 187 | 213 |
+| `femicidio` | 26 | 158 | **184** |
+| `tentativa` | 21 | 28 | 49 |
+| duda | 0 | 2 | 2 |
+
+**El 39,4 % de lo que la capa 1 marcaba como `relevante` no era del tema.**
+Corpus `relevante` 692 → **448**; índice RAG 689 → **445** (−35 %).
+
+Tasa de rechazo por lote: 49 / 40 / 38 / 51 / 32 / 30 / 21 % — alta en lo
+reciente y decreciente hacia atrás (la cola se ordena por `fecha DESC`).
+
+### Los nombres de víctima no están alucinados
+
+Verificado en SQL sobre el corpus: **los 35 nombres identificados en noticias
+`femicidio` aparecen textualmente en la nota de origen** (los otros son "sin
+identificar"). La alucinación aparecía solo donde el prompt ya prohibía extraer
+—sobre `contexto` y `no_aplica`, 4 casos, 3 de ellos con el nombre "María" que
+no figura en ningún texto— y se cortó en el código (migración `0008`).
+
+### El conteo de casos requiere resolución de entidades
+
+184 notas de `femicidio` → **49 nombres distintos** + 15 "sin identificar", y
+esos 49 todavía colapsan: *Tamara Fierro* / *Tamara Soledad Fierro*, *Daniela
+Mamaní* / *Daniela Araceli Mamani*, y un campo con tres víctimas dentro
+(*"Lara Gutiérrez, Morena Verdi y Brenda del Castillo"*). El orden real de casos
+es **40 y pico**. `femicidios_confirmados()` cuenta **notas**, no casos.
+
 ## Reproducibilidad / auditoría
 
 - Prompt versionado: `data/prompt_ufem.md` (git-tracked).
