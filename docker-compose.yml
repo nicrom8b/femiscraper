@@ -23,6 +23,11 @@ services:
       context: .
       target: batch
     env_file: .env
+    environment:
+      # Host FIJO 'postgres': el DB_URL del .env apunta a localhost, que es
+      # correcto en el host pero adentro del contenedor es el contenedor mismo.
+      # La password sigue viniendo de .env. Ver tests/test_compose_db_url.py
+      DB_URL: postgresql+psycopg://femiscraper:${POSTGRES_PASSWORD}@postgres:5432/femiscraper
     depends_on:
       postgres:
         condition: service_healthy
@@ -39,7 +44,10 @@ services:
     restart: unless-stopped    # arranca con el host al boot (espera a postgres healthy)
     env_file: .env
     environment:
-      DB_URL: ${DB_URL}
+      # Host FIJO 'postgres': el DB_URL del .env apunta a localhost, que es
+      # correcto en el host pero adentro del contenedor es el contenedor mismo.
+      # La password sigue viniendo de .env. Ver tests/test_compose_db_url.py
+      DB_URL: postgresql+psycopg://femiscraper:${POSTGRES_PASSWORD}@postgres:5432/femiscraper
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
       MCP_HOST: 0.0.0.0
       MCP_PORT: 8001
@@ -67,7 +75,10 @@ services:
       target: serve
     env_file: .env
     environment:
-      DB_URL: ${DB_URL}
+      # Host FIJO 'postgres': el DB_URL del .env apunta a localhost, que es
+      # correcto en el host pero adentro del contenedor es el contenedor mismo.
+      # La password sigue viniendo de .env. Ver tests/test_compose_db_url.py
+      DB_URL: postgresql+psycopg://femiscraper:${POSTGRES_PASSWORD}@postgres:5432/femiscraper
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-base}
     depends_on:
       postgres:

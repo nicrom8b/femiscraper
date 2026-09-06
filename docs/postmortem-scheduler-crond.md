@@ -5,6 +5,10 @@
 corrida manual. Sin pérdida de datos: el scraping es idempotente y recupera el atraso.
 **Estado:** corregido y verificado en producción.
 
+La auditoría destapó **tres** defectos: el cron que nunca disparaba (§3), las imágenes
+anteriores a la capa 2 (§6) y los contenedores apuntando a `localhost` (§7). Los tres
+habrían tenido que fallar juntos para que la ingesta automática funcionara.
+
 ---
 
 ## 1. Síntoma
@@ -107,7 +111,50 @@ con la imagen.
 notara que el camino automatizado había quedado atrás. Después de tocar el CLI o las
 migraciones hay que rebuildear las imágenes, no sólo correr el comando en el host.
 
-## 7. Qué mirar para saber que sigue funcionando
+## 7. Segundo defecto latente: los contenedores apuntaban a `localhost`
+
+Al correr la primera ingesta real con el cron ya arreglado, falló al instante:
+
+```
+sqlalchemy.exc.OperationalError: connection to server at "127.0.0.1", port 5432 failed:
+Connection refused
+```
+
+`DB_URL` en `.env` es la URL **del host** (`@localhost:5432`), correcta porque Postgres
+publica el puerto en `127.0.0.1`. Adentro de un contenedor, `localhost` es el propio
+contenedor.
+
+El commit `65df715` (2026-08-30, *parametrizar credenciales Postgres en .env*) reemplazó
+
+```yaml
+DB_URL: postgresql+psycopg://femiscraper:femiscraper@postgres:5432/femiscraper
+```
+
+por `DB_URL: ${DB_URL}`. La password dejó de estar hardcodeada, que era el objetivo, pero
+los contenedores pasaron a apuntar al host equivocado.
+
+**Por qué no se notó:** el contenedor `femiscraper-mcp` se había creado **antes** de ese
+commit y conservaba el valor viejo y correcto en su entorno. Seguía funcionando. El
+defecto sólo se manifiesta al crear un contenedor nuevo — o sea, en cada `ingest-job`, y
+en el próximo `docker compose up -d femiscraper-mcp`, que habría cortado el acceso del
+chatbot al corpus sin que nadie tocara el código del MCP.
+
+**Corrección:** el compose vuelve a fijar el host `postgres` en `app`, `femiscraper-mcp` e
+`ingest-job`, tomando la password de `.env`:
+
+```yaml
+DB_URL: postgresql+psycopg://femiscraper:${POSTGRES_PASSWORD}@postgres:5432/femiscraper
+```
+
+El host es topología de la red de Docker, no un secreto: fijarlo no reintroduce lo que
+`65df715` vino a resolver. Guard de regresión en `tests/test_compose_db_url.py`, que
+además verifica que la password se siga leyendo de `.env`.
+
+**Lección:** una variable con el mismo nombre no significa lo mismo dentro y fuera de la
+red de Docker. Y un contenedor de larga vida puede enmascarar durante semanas una
+regresión de configuración, porque conserva el entorno con el que fue creado.
+
+## 8. Qué mirar para saber que sigue funcionando
 
 ```bash
 # 1. crond cargó el crontab (esta línea sólo aparece si lo parseó de verdad)
