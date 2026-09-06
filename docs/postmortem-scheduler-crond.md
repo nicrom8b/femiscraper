@@ -80,6 +80,22 @@ El fallo fue invisible por partida doble, y esta es la parte que más importa:
 El healthcheck tampoco ayudaba: el proceso estaba vivo y respondía. Un scheduler que no
 dispara nada es indistinguible de uno ocioso si no se mira lo que produce.
 
+### Y por qué la validación de julio no lo detectó
+
+El change `add-ingest-scheduler` se cerró el 2026-07-13 con 15/15 tareas y **dos corridas
+consecutivas disparadas por crond con `TOTAL: ok`**. Esas corridas fueron reales, pero se
+validaron en la laptop de desarrollo, no en el server.
+
+La explicación probable —**no verificada**, porque el entorno de dev no estaba disponible
+para confirmarla— es que Docker Desktop en macOS no preserva el uid del host en los bind
+mounts y los presenta como root adentro del contenedor. Si es así, la condición que rompe
+en Linux sencillamente no se daba en dev.
+
+**Lección:** una validación end-to-end en dev no vale como validación de producción cuando
+el mecanismo depende de la semántica del filesystem. El propio change ya había registrado
+una brecha dev/prod parecida —el sleep/wake de macOS descarta ticks de crond— pero esa era
+ruidosa y esta es silenciosa.
+
 ## 5. Corrección
 
 En `docker-compose.yml`, servicio `scheduler`:
