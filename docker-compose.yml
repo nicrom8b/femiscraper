@@ -87,10 +87,20 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:${PWD}                              # mismo path que en el host (ver design.md §2)
-      - ./scripts/crontab:/etc/crontabs/root:ro
+      # Staging, NO /etc/crontabs/root: un bind-mount trae el uid del host (1000)
+      # y BusyBox crond descarta en silencio los crontabs que no son de root.
+      - ./scripts/crontab:/etc/crontab.src:ro
     working_dir: ${PWD}
     profiles: ["cron"]
-    command: ["crond", "-f", "-l", "2"]
+    # Copiar + chown a root antes de crond (docs/postmortem-scheduler-crond.md).
+    # `-d 2` loguea a
+    # stderr, o sea a `docker logs`; `-l 2` mandaba todo a syslog, que en el
+    # contenedor no existe: por eso el fallo fue invisible durante un mes.
+    # Editar scripts/crontab requiere `docker compose restart scheduler`.
+    command:
+      - "sh"
+      - "-c"
+      - "cp /etc/crontab.src /etc/crontabs/root && chown root:root /etc/crontabs/root && chmod 600 /etc/crontabs/root && exec crond -f -d 2"
 
 networks:
   siempre_vivas_net:

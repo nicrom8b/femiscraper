@@ -115,6 +115,11 @@ docker compose run --rm ingest-job
 docker compose --profile cron restart scheduler
 ```
 
+> [!] Despues de tocar el CLI, las migraciones o las dependencias hay que **rebuildear las
+> imagenes** (`docker compose build ingest-job femiscraper-mcp`). Correr el comando a mano en
+> el host no actualiza el camino automatizado: la ingesta programada corrio sin la capa 2
+> porque la imagen era anterior. Ver [postmortem](docs/postmortem-scheduler-crond.md).
+
 Al deployar en un servidor nuevo, editar el path absoluto inlineado en `scripts/crontab` para que coincida con el path del proyecto en ese host (ver comentario en el archivo). Detalles de diseño y trade-offs en [ADR 0001](docs/adr/0001-monolito-modular.md) y [ARCHITECTURE.md § Ingesta programada](ARCHITECTURE.md#ingesta-programada-scheduler--ingest-job).
 
 ## MCP en Claude Code

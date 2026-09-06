@@ -465,9 +465,21 @@ flowchart LR
     SCH --> CRON --> IJ --> PIP
 ```
 
-BusyBox crond: path absoluto en `scripts/crontab` (no soporta `VAR=` ni hereda
-`working_dir` de forma confiable). `tzdata` obligatorio para que `TZ=` funcione
-en Alpine.
+BusyBox crond, tres restricciones que ya costaron una falla en produccion:
+
+1. **El crontab tiene que ser de root.** crond descarta **en silencio** los
+   archivos de `/etc/crontabs/` cuyo dueno no sea el usuario que los nombra. Un
+   bind-mount trae el uid del host, asi que el compose lo monta en
+   `/etc/crontab.src` y lo copia con `chown root:root` antes de `exec crond`.
+   Editar `scripts/crontab` requiere `docker compose restart scheduler`.
+2. **crond corre con `-d` (stderr), nunca `-l` (syslog).** No hay syslog en el
+   contenedor: con `-l` los logs se pierden y el fallo se vuelve invisible.
+3. Path absoluto en `scripts/crontab` (no soporta `VAR=` ni hereda `working_dir`
+   de forma confiable) y `tzdata` obligatorio para que `TZ=` funcione en Alpine.
+
+La ingesta automatica estuvo caida del 2026-08-08 al 2026-09-06 por (1), oculta
+por (2). Analisis completo en [postmortem](docs/postmortem-scheduler-crond.md);
+guard de regresion en `tests/test_scheduler_config.py`.
 
 ---
 
