@@ -38,6 +38,11 @@ COPY femiscraper ./femiscraper
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY models ./models
+# El prompt de la capa 2 se lee por path relativo a la raiz del repo
+# (femiscraper/llm/prompt.py), no como recurso del paquete: sin este COPY el stage
+# 'extraer' del ingest muere con FileNotFoundError adentro del contenedor. Se copia el
+# archivo suelto y no data/ entero para no meter data/snapshots (3 MB) en la imagen.
+COPY data/prompt_ufem.md ./data/prompt_ufem.md
 
 ENTRYPOINT ["uv", "run"]
 CMD ["python", "-m", "femiscraper.main", "--help"]

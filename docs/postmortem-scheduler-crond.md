@@ -5,9 +5,17 @@
 corrida manual. Sin pérdida de datos: el scraping es idempotente y recupera el atraso.
 **Estado:** corregido y verificado en producción.
 
-La auditoría destapó **tres** defectos: el cron que nunca disparaba (§3), las imágenes
-anteriores a la capa 2 (§6) y los contenedores apuntando a `localhost` (§7). Los tres
-habrían tenido que fallar juntos para que la ingesta automática funcionara.
+La auditoría destapó **cuatro** defectos encadenados: el cron que nunca disparaba (§3),
+las imágenes anteriores a la capa 2 (§6), los contenedores apuntando a `localhost` (§7) y
+la imagen sin el prompt de la capa 2 (§8). Los cuatro tenían que estar bien para que la
+ingesta automática funcionara, y ninguno lo estaba.
+
+**El patrón es el mismo en los cuatro: el camino manual funcionaba y el automatizado no,
+y sólo se ejercitaba el manual.** La capa 2 se corrió con el `.venv` del host, la base se
+consultó con `psql` desde el host, el ingest se lanzó a mano. Todo pasaba por el host, que
+es justo donde `localhost` es correcto, donde `data/` está en su lugar y donde no
+interviene `crond`. El cron tapaba a los otros tres: como nunca disparaba, nadie llegó a
+ver lo que fallaba después.
 
 ---
 
@@ -154,7 +162,38 @@ además verifica que la password se siga leyendo de `.env`.
 red de Docker. Y un contenedor de larga vida puede enmascarar durante semanas una
 regresión de configuración, porque conserva el entorno con el que fue creado.
 
-## 8. Qué mirar para saber que sigue funcionando
+## 8. Tercer defecto latente: la imagen no lleva el prompt de la capa 2
+
+Con el cron arreglado y la URL de la base corregida, la ingesta corrió de verdad y avanzó
+hasta el último paso:
+
+```
+INGEST RESUMEN
+  scrape:   ok     463 guardadas, 0 duplicadas, 0 invalidas   (423.7s)
+  classify: ok     340 irrelevante, 123 relevante               (2.9s)
+  embed:    ok     123 embebidas, 0 fallidas                   (79.6s)
+  extraer:  FALLO  intentos=2                                  (30.0s)
+```
+
+```
+FileNotFoundError: Prompt UFEM no encontrado: /app/data/prompt_ufem.md
+```
+
+`femiscraper/llm/prompt.py` lee el prompt de `data/prompt_ufem.md`, **un path relativo a
+la raíz del repo**, no un recurso del paquete. El stage `serve` del Dockerfile copiaba
+`femiscraper/`, `alembic/` y `models/`, pero nunca `data/`. `.dockerignore` no lo excluye:
+sencillamente faltaba el `COPY`.
+
+**Por qué no se notó:** la capa 2 se corrió siempre desde el `.venv` del host, donde
+`data/` está en su lugar. La corrida de producción del 2026-08-30 (619 noticias, 2 h 49
+min) nunca ejercitó la imagen.
+
+**Corrección:** `COPY data/prompt_ufem.md ./data/prompt_ufem.md` en el stage `serve`. Se
+copia el archivo suelto y no `data/` entero para no sumar `data/snapshots` (3 MB) a la
+imagen. Guard de regresión en `tests/test_dockerfile_assets.py`, que verifica que el asset
+exista en el repo, que el stage lo copie y que `.dockerignore` no lo excluya.
+
+## 9. Qué mirar para saber que sigue funcionando
 
 ```bash
 # 1. crond cargó el crontab (esta línea sólo aparece si lo parseó de verdad)
