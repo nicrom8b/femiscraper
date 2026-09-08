@@ -209,7 +209,13 @@ copia el archivo suelto y no `data/` entero para no sumar `data/snapshots` (3 MB
 imagen. Guard de regresión en `tests/test_dockerfile_assets.py`, que verifica que el asset
 exista en el repo, que el stage lo copie y que `.dockerignore` no lo excluya.
 
-## 9. Qué mirar para saber que sigue funcionando
+## 9. Continuación
+
+El 2026-09-08 la ingesta ya arreglada destapó un incidente distinto en el mismo stage
+`extraer`, con el mismo patrón de fondo: ver
+[postmortem de la capa 2](postmortem-capa2-opencode-go.md).
+
+## 10. Qué mirar para saber que sigue funcionando
 
 ```bash
 # 1. crond cargó el crontab (esta línea sólo aparece si lo parseó de verdad)
