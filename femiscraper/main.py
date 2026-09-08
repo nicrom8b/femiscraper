@@ -480,6 +480,14 @@ def _ingest_stage_extraer() -> dict[str, int]:
     try:
         with SessionLocal() as session:
             resumen = extraer_pendientes(session, solo_pendientes=True)
+        # Si habia cola y no se proceso ni una, el problema es sistemico
+        # (proveedor, credencial, contrato de la API), no de los datos: tiene que
+        # verse como FALLO en el resumen del ingest y no como `ok`.
+        if resumen["total"] == 0 and resumen["errores"] > 0:
+            raise RuntimeError(
+                f"Capa 2 caida: erraron las {resumen['errores']} noticias de la cola "
+                "y no se proceso ninguna. Revisa el proveedor LLM y la credencial."
+            )
         return {
             "total": resumen["total"],
             "no_aplica": resumen["no_aplica"],

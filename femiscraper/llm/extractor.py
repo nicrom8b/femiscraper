@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from typing import Any
 
 from femiscraper.config import settings
@@ -16,6 +17,13 @@ from femiscraper.llm.prompt import cargar_prompt
 from femiscraper.llm.schemas import ResultadoExtraccion
 
 TEXTO_AYUDA_KEY = "OPENCODE_GO_API_KEY en .env (o `opencode auth login`)."
+
+# OpenCode Go exige desde el 2026-09-07 que el cliente mande un `x-opencode-session`
+# y un User-Agent propio; sin el header rechaza la request con HTTP 400
+# (MissingSessionID). Ver https://opencode.ai/docs/go/#where-can-i-use-it
+# El session se regenera por request —igual que en el chatbot Siempre Vivas—
+# porque con uno fijo el proveedor cachea el prompt.
+USER_AGENT = "femiscraper/1.0"
 
 
 class ExtractorError(Exception):
@@ -47,6 +55,14 @@ class ExtractorLLM:
         )
         self._prompt = cargar_prompt()
 
+    @staticmethod
+    def _headers() -> dict[str, str]:
+        """Headers que OpenCode Go exige por request (ver USER_AGENT)."""
+        return {
+            "x-opencode-session": "fs-" + uuid.uuid4().hex[:24],
+            "User-Agent": USER_AGENT,
+        }
+
     def _pedir(self, mensajes: list[dict[str, str]]) -> str:
         from litellm import completion
 
@@ -54,6 +70,7 @@ class ExtractorLLM:
             model=self._model,
             api_key=self._api_key,
             base_url=self._base_url,
+            extra_headers=self._headers(),
             messages=mensajes,
             temperature=0.1,
             max_tokens=4096,

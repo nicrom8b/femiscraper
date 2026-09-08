@@ -200,3 +200,51 @@ def test_ingest_stage_extraer_reporta_no_aplica(monkeypatch) -> None:
     detalle = _ingest_stage_extraer()
     assert detalle["no_aplica"] == 1
     assert detalle["abstenciones"] == 1
+
+
+def test_extraer_falla_si_erraron_todas_las_noticias() -> None:
+    """Una capa 2 100% caida no puede reportarse como `ok`.
+
+    El 2026-09-07 OpenCode Go empezo a exigir el header `x-opencode-session` y
+    todas las llamadas empezaron a fallar. El stage seguia devolviendo `ok`
+    porque contaba los errores sin fallar, asi que el resumen del ingest decia
+    `TOTAL: ok` mientras la cola de la capa 2 crecia sola. Dos dias sin que se
+    notara. Si no proceso ninguna y erraron todas, es una falla sistemica
+    (proveedor, credencial, contrato) y tiene que verse como FALLO.
+    """
+    from femiscraper.main import _ingest_stage_extraer
+
+    resumen = {"total": 0, "no_aplica": 0, "abstenciones": 0, "errores": 22, "con_ufem": 0}
+    with patch("femiscraper.llm.batch.extraer_pendientes", return_value=resumen), \
+         patch("femiscraper.main.settings") as mock_settings, \
+         patch("femiscraper.main.SessionLocal"):
+        mock_settings.OPENCODE_GO_API_KEY = "sk-test"
+        with pytest.raises(RuntimeError, match="22"):
+            _ingest_stage_extraer()
+
+
+def test_extraer_no_falla_si_hubo_errores_parciales() -> None:
+    """Un puñado de noticias problematicas no puede tumbar la ingesta entera."""
+    from femiscraper.main import _ingest_stage_extraer
+
+    resumen = {"total": 40, "no_aplica": 10, "abstenciones": 1, "errores": 2, "con_ufem": 8}
+    with patch("femiscraper.llm.batch.extraer_pendientes", return_value=resumen), \
+         patch("femiscraper.main.settings") as mock_settings, \
+         patch("femiscraper.main.SessionLocal"):
+        mock_settings.OPENCODE_GO_API_KEY = "sk-test"
+        detalle = _ingest_stage_extraer()
+    assert detalle["total"] == 40
+    assert detalle["errores_llm"] == 2
+
+
+def test_extraer_sin_cola_no_falla() -> None:
+    """Cero pendientes y cero errores es el caso normal entre corridas."""
+    from femiscraper.main import _ingest_stage_extraer
+
+    resumen = {"total": 0, "no_aplica": 0, "abstenciones": 0, "errores": 0, "con_ufem": 0}
+    with patch("femiscraper.llm.batch.extraer_pendientes", return_value=resumen), \
+         patch("femiscraper.main.settings") as mock_settings, \
+         patch("femiscraper.main.SessionLocal"):
+        mock_settings.OPENCODE_GO_API_KEY = "sk-test"
+        detalle = _ingest_stage_extraer()
+    assert detalle["total"] == 0

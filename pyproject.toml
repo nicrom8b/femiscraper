@@ -32,6 +32,10 @@ ml = [
 ]
 llm = [
     "litellm>=1.70.0",
+    # LiteLLM lo importa al reintentar (num_retries). No lo declara como dep dura,
+    # y la imagen instala con --no-dev: sin esto, cualquier error del proveedor se
+    # reporta como "No module named 'tenacity'" y oculta la causa real.
+    "tenacity>=9.0",
 ]
 eval = [
     "jupyter>=1.1.1",
