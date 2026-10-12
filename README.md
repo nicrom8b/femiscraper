@@ -1,156 +1,282 @@
 # femiscraper
 
-Sistema de scraping y almacenamiento de noticias sobre femicidios en medios digitales de Jujuy.
+Backend del Trabajo Final *Sistema RAG+MCP para extracción de noticias sobre femicidios en Jujuy*
+(Licenciatura en Ingeniería Informática, Universidad Nacional de Jujuy).
 
-**Trabajo Final** — Lic. en Ingeniería Informática, UNJu
-Alumno: Jorge Justino Riera (LU 5575) · Director: Dr. José Federico Medrano · Co-directora: Dra. Carina Elizabeth Gomez
-Período: abril–julio 2026
+- **Alumno:** Jorge Justino Riera (LU 5575)
+- **Director:** Dr. José Federico Medrano · **Co-directora:** Dra. Carina Elizabeth Gomez
+- **Inicio:** abril de 2026
+- **Marco:** metodología de contra-datos de la tesis doctoral de Gómez (2023)
 
 ---
 
-## ¿Qué hace este proyecto?
+## Qué es y para quién
 
-Extrae, normaliza y almacena noticias policiales de 10 medios digitales de Jujuy para construir un corpus de contra-datos sobre femicidios. El corpus alimenta un sistema RAG con interfaz MCP para consulta e investigación.
+femiscraper construye y mantiene un **corpus de noticias sobre violencia de género y femicidios en
+Jujuy** a partir de la sección policiales de 10 medios digitales de la provincia, y lo pone a
+disposición de agentes conversacionales mediante el protocolo **MCP** (Model Context Protocol).
 
-Basado en la metodología de la tesis doctoral Gómez (2023).
+Está pensado para un observatorio de violencia de género: quien investiga o acompaña consulta el
+corpus en lenguaje natural a través del **chatbot Siempre Vivas**, que usa las tools de este
+servidor para encontrar las noticias y citarlas como fuente. Los medios no publican estadísticas
+de género, y el registro oficial tiene subregistro: el corpus es un contra-dato construido desde la
+cobertura mediática.
+
+## Qué hace
 
 ```mermaid
 flowchart LR
-    MED[10 medios<br/>policiales de Jujuy] --> SCR["scrape (F2)"]
-    SCR --> CLF["classify · capa 1<br/>ML binario<br/>relevante / irrelevante"]
-    CLF -->|relevante| EMB["embed (F4)<br/>e5-base → pgvector"]
-    EMB --> RAG[Índice RAG]
-    RAG --> MCP["MCP tools<br/>:8001/mcp"]
-    MCP --> AG[Agentes<br/>· chatbot-sv<br/>· OpenCode · Claude]
-    CLF -->|"irrelevante — descartada"| X(("✕"))
-    RAG -.-> EX["extraer · capa 2 (LLM)<br/>tipo_caso + campos UFEM<br/>paralela, no compuerta"]
+    MED["10 medios de Jujuy<br/>sección policiales"] --> SCR[scrape]
+    SCR --> C1["classify · capa 1<br/>TF-IDF + regresión logística<br/>relevante / irrelevante"]
+    C1 -->|relevante| EMB["embed<br/>multilingual-e5-base<br/>pgvector"]
+    C1 -->|irrelevante| X((descartada))
+    EMB --> C2["extraer · capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + campos UFEM"]
+    C2 -->|no_aplica| X
+    EMB --> MCP["servidor MCP :8001<br/>5 tools"]
+    C2 --> MCP
+    MCP --> CB["chatbot Siempre Vivas"]
 ```
 
-## Quick Start
+1. **Scraping** de 10 medios (`scrape`), con deduplicación por URL.
+2. **Capa 1** (`classify`): clasificador binario de relevancia temática. F1(`relevante`) = 0,806 ±
+   0,103 en validación cruzada anidada (`docs/calibracion-umbral.md`).
+3. **Embeddings** (`embed`): solo las relevantes, con `intfloat/multilingual-e5-base` (768
+   dimensiones) en PostgreSQL + pgvector con índice HNSW.
+4. **Capa 2** (`extraer`): un LLM (DeepSeek V4 Flash vía OpenCode Go) clasifica `tipo_caso`
+   (`femicidio`, `tentativa`, `contexto`), extrae campos UFEM (víctima, agresor, vínculo,
+   modalidad, lugar, estado judicial) y rechaza como `no_aplica` los falsos positivos de la capa 1.
+   F1 macro 0,928 contra 73 etiquetas doradas (`docs/capa2-llm.md`, prompt v5).
+5. **Servidor MCP** (`mcp-serve`): 5 tools de búsqueda semántica, léxica, por filtros, detalle y
+   agregados.
+
+Las cuatro primeras etapas corren juntas con `ingest`, dos veces por día, desde un scheduler en
+Docker. Corpus al 2026-10-12: 5.196 noticias, 716 relevantes, 715 en el índice semántico.
+
+Detalle técnico completo: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
+
+---
+
+## Requisitos
+
+- Python 3.13 y [uv](https://docs.astral.sh/uv/)
+- Docker y Docker Compose (Postgres siempre corre en Docker, también en desarrollo)
+- Para `embed`, `search`, `mcp-serve` e `ingest`: el extra `ml` (descarga PyTorch y el modelo e5,
+  ~1,1 GB)
+- Para la capa 2: el extra `llm` y una credencial de OpenCode Go
+
+## Instalación local
 
 ```bash
-# 1. Configurar entorno (primera vez)
-cp .env.example .env   # incluye POSTGRES_PASSWORD y DB_URL — no hardcodear credenciales en docker-compose.yml
+# 1. Configuración
+cp .env.example .env          # completar los valores (ver "Variables de entorno")
 
-# 2. Levantar Postgres
+# 2. Postgres + pgvector (publicado solo en 127.0.0.1:5432)
 docker compose up -d postgres
 
-# 3. Instalar dependencias
-uv sync
+# 3. Dependencias
+uv sync                        # core: scraping, capa 1, MCP
+uv sync --extra ml --extra llm # embeddings y capa 2
 
-# 4. Crear schema
+# 4. Schema
 uv run alembic upgrade head
-
-# 5. Scraping (un medio o todos)
-uv run python -m femiscraper.main scrape --fuente eltribuno
-uv run python -m femiscraper.main scrape --all
-
-# 6. Ver estadísticas del corpus
-uv run python -m femiscraper.main stats
-
-# 7. Exportar muestra para etiquetado manual
-uv run python -m femiscraper.main sample --output dataset_labels.csv
-
-# 8. Generar embeddings (requiere modelo local o API key)
-uv run python -m femiscraper.main embed --dry-run          # contar pendientes
-uv run python -m femiscraper.main embed                    # usar EMBEDDING_MODEL de .env
-uv run python -m femiscraper.main embed --model voyage-3   # override de modelo
-
-# 9. Servidor MCP para agentes compatibles
-uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
-
-# 10. Ingesta orquestada: scrape -> classify -> embed -> extraer en una sola invocación (ideal para cron)
-uv run python -m femiscraper.main ingest --retries 1
-
-# 11. Capa 2 (enriquecimiento): tipo_caso + campos UFEM vía LLM (requiere extra [llm] + OPENCODE_GO_API_KEY)
-uv run python -m femiscraper.main extraer --dry-run         # contar cola de relevantes sin tipo_caso
-uv run python -m femiscraper.main extraer --limit 200       # corrida parcial
 ```
 
-## Docker: imágenes batch y serve
+> La capa 1 necesita `models/classifier.joblib`, que **no está en git**. Se genera con `train` a
+> partir del dataset etiquetado (ver "Comandos").
 
-El `Dockerfile` es multi-stage con dos targets — ver [ARCHITECTURE.md § Deployment](ARCHITECTURE.md#deployment) y el [ADR 0001](docs/adr/0001-monolito-modular.md) para la justificación.
+## Uso con Docker
 
-> **Credenciales y puertos:** `docker-compose.yml` lee `POSTGRES_PASSWORD` y
-> `DB_URL` desde `.env` (no hardcodea credenciales). Los servicios `postgres` y
-> `femiscraper-mcp` se publican solo en `127.0.0.1` — no quedan expuestos a la red.
+El `Dockerfile` tiene tres targets (ver [ADR 0001](docs/adr/0001-monolito-modular.md)):
+
+| Target | Para qué | Servicio en `docker-compose.yml` |
+|---|---|---|
+| `batch` | `scrape`, `classify`, `sample`, `stats` (sin PyTorch) | `app` (profile `app`) |
+| `serve` | `embed`, `search`, `mcp-serve`, `ingest`, `extraer` (extras `ml` y `llm`) | `femiscraper-mcp`, `ingest-job` (profile `jobs`) |
+| `scheduler` | `crond` que dispara `ingest-job` | `scheduler` (profile `cron`) |
 
 ```bash
-# Build manual de cada imagen
-docker build --target batch -t femiscraper:batch .   # scrape, classify, sample, stats
-docker build --target serve -t femiscraper:serve .   # embed, search, mcp-serve, ingest (extras ml + llm)
-
-# Con docker compose (usa los targets declarados en docker-compose.yml)
 docker compose build
 
-# Correr un scraper puntual con la imagen batch
-docker compose run --rm app python -m femiscraper.main scrape --fuente eltribuno
+# Servidor MCP (y Postgres)
+docker compose up -d postgres femiscraper-mcp
+curl -sf http://127.0.0.1:8001/health          # {"status":"ok"} cuando cargó el modelo
 
-# Levantar el servidor MCP con la imagen serve
-docker compose up -d femiscraper-mcp
-curl -f http://localhost:8001/health
-```
-
-Para instalar el extra `ml` (`sentence-transformers`) en desarrollo local: `uv sync --extra ml`. Sin el extra, `embed`/`search`/`mcp-serve` fallan con un mensaje accionable en vez de un `ImportError` crudo.
-
-La **capa 2** (`tipo_caso` + campos UFEM) usa un LLM (`DeepSeek V4 Flash` vía OpenCode Go) y requiere el extra `[llm]` + `OPENCODE_GO_API_KEY` en `.env`: `uv sync --extra llm`. No bloquea el RAG: es enriquecimiento sobre las noticias `relevante`. Ver [ARCHITECTURE.md § Capa 2](ARCHITECTURE.md#capa-2--tipo_caso--campos-ufem-vía-llm-2026-08-30).
-
-## Operación: ingesta programada (scheduler)
-
-La ingesta (`scrape → classify → embed → extraer`) puede correr sola dos veces por día (06:00 y 13:00 hora de Jujuy) vía un `scheduler` declarado en `docker-compose.yml` — no requiere crontab del host. La etapa `extraer` (capa 2 LLM) degrada graceful si falta `OPENCODE_GO_API_KEY`.
-
-**Importante:** correr estos comandos siempre parados en la raíz del proyecto. El `scheduler` monta el proyecto en el mismo path absoluto que expande `${PWD}` al momento de levantarlo — si se invoca desde otro directorio (`--project-directory`, un `.service` de systemd sin `WorkingDirectory`, etc.), el mount queda desalineado con el path que `scripts/crontab` usa para el `cd`.
-
-```bash
-# Activar el scheduler (no se levanta con `docker compose up -d` por default)
-docker compose --profile cron up -d scheduler
-
-# Ver logs — incluye la salida de cada corrida programada (resumen `TOTAL:` de ingest)
-docker compose logs -f scheduler
-
-# Correr una ingesta manual fuera de horario (mismo código que ejecuta el cron)
+# Una ingesta completa, a mano
 docker compose run --rm ingest-job
 
-# Ajustar los horarios: editar scripts/crontab y reiniciar el scheduler
-docker compose --profile cron restart scheduler
+# Ingesta programada (06:00 y 13:00, hora de Jujuy)
+docker compose --profile cron up -d scheduler
+docker logs --tail 200 femiscraper-scheduler-1
+
+# Un comando suelto con la imagen liviana
+docker compose run --rm app python -m femiscraper.main scrape --fuente eltribuno
 ```
 
-> [!] Despues de tocar el CLI, las migraciones o las dependencias hay que **rebuildear las
-> imagenes** (`docker compose build ingest-job femiscraper-mcp`). Correr el comando a mano en
-> el host no actualiza el camino automatizado: la ingesta programada corrio sin la capa 2
-> porque la imagen era anterior. Ver [postmortem](docs/postmortem-scheduler-crond.md).
+Requisitos y advertencias del despliegue:
 
-Al deployar en un servidor nuevo, editar el path absoluto inlineado en `scripts/crontab` para que coincida con el path del proyecto en ese host (ver comentario en el archivo). Detalles de diseño y trade-offs en [ADR 0001](docs/adr/0001-monolito-modular.md) y [ARCHITECTURE.md § Ingesta programada](ARCHITECTURE.md#ingesta-programada-scheduler--ingest-job).
+- `femiscraper-mcp` se une a la red externa `siempre_vivas_net` (la del chatbot). Si no existe:
+  `docker network create siempre_vivas_net`.
+- El scheduler monta el proyecto en el mismo path absoluto que el host y `scripts/crontab` tiene ese
+  path escrito en cada línea: **al desplegar en otro host, editar el path del crontab** y levantar
+  el scheduler parado en la raíz del proyecto. Editar el crontab requiere
+  `docker compose --profile cron restart scheduler`.
+- Después de tocar el CLI, las migraciones, las dependencias o `data/prompt_ufem.md`, **reconstruir
+  las imágenes `serve`** (`docker compose build ingest-job femiscraper-mcp`) y recrear el MCP. Correr
+  el comando en el host no actualiza el camino automatizado (ver
+  [postmortem del scheduler](docs/postmortem-scheduler-crond.md)).
 
-## MCP en Claude Code
+## Comandos de la CLI
 
-Este repo incluye `.mcp.json` apuntando al servidor MCP local (`http://localhost:8001/mcp`). Con `docker compose up -d femiscraper-mcp` levantado, Claude Code detecta el servidor `femiscraper` automáticamente (puede requerir reiniciar la sesión) y expone las tools `buscar_noticias`, `consultar_caso`, `estadisticas`, `listar_por_filtros` y `buscar_texto`. `consultar_caso` devuelve además los campos UFEM poblados por la capa 2 (`tipo_caso`, `victimas`, `agresores`, `vinculo`, `modalidad`, …) cuando la noticia fue sub-clasificada.
+`uv run python -m femiscraper.main <subcomando> [flags]` (en Docker: `python -m femiscraper.main …`).
 
-## Estado actual
+| Subcomando | Flags principales | Qué hace |
+|---|---|---|
+| `scrape` | `--fuente ID` o `--all` | Scrapea un medio o los 10 |
+| `stats` | — | Cantidad y rango de fechas por medio |
+| `sample` | `--n 48`, `--seed 42`, `--output dataset_labels.csv`, `--fuente` | Exporta una muestra para etiquetar |
+| `train` | `--csv`, `--label-col etiqueta`, `--output models/classifier.joblib` | Entrena la capa 1 y muestra métricas de CV |
+| `classify` | `--model`, `--batch-size 256`, `--dry-run` | Capa 1 sobre lo `sin_clasificar` |
+| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run` | Embeddings de relevantes pendientes |
+| `search` | `"consulta"`, `--top-k 5`, `--fuente`, `--clasificacion`, `--fecha-desde`, `--fecha-hasta`, `--output json\|text` | Búsqueda semántica desde la terminal |
+| `extraer` | `--dry-run`, `--limit N`, `--umbral`, `--model`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
+| `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--classifier-model` | `scrape → classify → embed → extraer` con lock y resumen |
+| `mcp-serve` | `--host`, `--port`, `--model` | Servidor MCP HTTP Streamable |
 
-- **F2 (scraping):** 10/10 medios implementados, `ScraperRunner` con ejecución paralela
-- **F3 (dataset):** `DatasetSampler` con muestreo adaptativo (n=48) y export CSV para etiquetado
-- **F4 (embeddings):** completo — pgvector + índice HNSW + `EmbeddingPipeline` + subcomando `embed`
-- **F5/F6 (RAG + MCP):** retrieval semántico y servidor MCP HTTP Streamable
-- **Capa 2 (`tipo_caso` + UFEM):** vía LLM (`DeepSeek V4 Flash`/OpenCode Go) — subcomando `extraer`; F1 macro 0.908 contra las 73 etiquetas doradas ([detalle](ARCHITECTURE.md#capa-2--tipo_caso--campos-ufem-vía-llm-2026-08-30))
-- **Ingesta orquestada:** subcomando `ingest` — `IngestPipeline` con retry/backoff, lock anti-solapamiento y resumen para cron
-- **Scheduler:** servicios `ingest-job`/`scheduler` en docker-compose — ingesta automática 2×/día (06:00 y 13:00 hora de Jujuy) sin crontab del host
+Ejemplos:
 
-Changes completados en `openspec/changes/archive/`.
+```bash
+uv run python -m femiscraper.main scrape --all
+uv run python -m femiscraper.main stats
 
-## Arquitectura y decisiones técnicas
+# Capa 1: entrenar con la columna binaria y clasificar
+uv run python -m femiscraper.main train --csv dataset_labels_binario.csv \
+    --label-col "Clasificador Binario" --output models/classifier.joblib
+uv run python -m femiscraper.main classify
 
-Ver [ARCHITECTURE.md](ARCHITECTURE.md).
+# Embeddings
+uv run python -m femiscraper.main embed --dry-run
+uv run python -m femiscraper.main embed
 
-## Guía de desarrollo
+# Búsqueda
+uv run python -m femiscraper.main search "femicidio en Perico" --top-k 5 --output text
 
-Ver [AGENTS.md](AGENTS.md) y [CLAUDE.md](CLAUDE.md) — convenciones, comandos y workflow OpenSpec.
+# Capa 2
+uv run python -m femiscraper.main extraer --dry-run    # tamaño de la cola
+uv run python -m femiscraper.main extraer --limit 100  # lote parcial (retomable)
+uv run python -m femiscraper.main extraer --reset-llm  # devuelve lo del LLM a la cola; no toca las manuales
+
+# Todo junto (lo que corre el scheduler)
+uv run python -m femiscraper.main ingest
+
+# Servidor MCP local
+uv run python -m femiscraper.main mcp-serve --host 127.0.0.1 --port 8001
+```
+
+Notas:
+
+- `--force` en `extraer` sobrescribe también las 73 etiquetas manuales de `tipo_caso`.
+- `embed --model` acepta otros modelos registrados (`voyage-3`, `text-embedding-3-small`, mpnet,
+  BETO), pero la columna es `vector(768)`: los de 1024 y 1536 dimensiones fallan hasta que haya una
+  migración.
+- `ingest` termina con exit 0 si todas las etapas anduvieron (o si otra ingesta tenía el lock) y 1
+  si alguna falló.
+
+## Servidor MCP
+
+HTTP Streamable en `http://<host>:8001/mcp`, health en `/health`, sin autenticación (el puerto se
+publica solo en `127.0.0.1`).
+
+| Tool | Parámetros | Devuelve |
+|---|---|---|
+| `buscar_noticias` | `query`, `top_k=5`, `clasificacion[]`, `fuente[]`, `fecha_desde`, `fecha_hasta` | Noticias más similares (snippet, `rank`, `distancia`) |
+| `consultar_caso` | `id` (de noticia) | Noticia completa con `departamento`, `victimas`, `agresores`, `lugares` |
+| `estadisticas` | `fecha_desde`, `fecha_hasta` | Totales por clasificación, fuente y departamento (cuenta notas) |
+| `listar_por_filtros` | `fuente`, `departamento`, `fecha_desde`, `fecha_hasta`, `clasificacion[]`, `limit=50` | Listado por fecha descendente |
+| `buscar_texto` | `termino`, `limit=20` | Coincidencia literal en título o contenido |
+
+Hoy las tools **no** devuelven `tipo_caso` ni los campos UFEM (propuesta
+`openspec/changes/exponer-tipo-caso-mcp`). Clientes: `.mcp.json` (Claude Code) y `opencode.json`
+(OpenCode) ya apuntan a `http://localhost:8001/mcp`; más en `docs/mcp-client-config.md` y
+`docs/mcp-chatbot-sv-conexion.md`.
+
+## Variables de entorno
+
+Se leen de `.env` (plantilla: `.env.example`). **No commitear `.env`** ni copiar credenciales a la
+documentación.
+
+| Variable | Obligatoria | Default | Uso |
+|---|---|---|---|
+| `DB_URL` | sí | — | URL de Postgres desde el host (`postgresql+psycopg://femiscraper:<contraseña>@localhost:5432/femiscraper`). En los contenedores, el compose la arma con host `postgres` |
+| `POSTGRES_PASSWORD` | sí (Docker) | — | Contraseña del contenedor `postgres`; debe coincidir con la de `DB_URL` |
+| `FECHA_LIMITE` | no | `2025-01-01` | Fecha mínima de publicación a scrapear |
+| `LOG_LEVEL` | no | `INFO` | Nivel de logs |
+| `DELAY_ARTICULO` / `DELAY_PAGINA` | no | `2.0` / `3.0` | Pausas entre requests (s) |
+| `EMBEDDING_MODEL` | no | `intfloat/multilingual-e5-base` | Modelo de embeddings |
+| `EMBEDDING_DIM` | no | `768` | Dimensión del vector (debe coincidir con el schema) |
+| `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | no | `0.0.0.0` / `8001` / `/mcp` | Servidor MCP |
+| `OPENCODE_GO_API_KEY` | para la capa 2 | vacío | Credencial de OpenCode Go (se obtiene con `opencode auth login`) |
+| `LLM_MODEL` | no | `openai/deepseek-v4-flash` | Modelo de la capa 2 |
+| `LLM_BASE_URL` | no | `https://opencode.ai/zen/go/v1` | Endpoint del proveedor |
+| `LLM_UMBRAL_CONFIANZA` | no | `0.6` | Por debajo, la capa 2 se abstiene y marca para revisión |
+| `LLM_TIMEOUT` / `LLM_NUM_RETRIES` | no | `120.0` / `2` | Timeout y reintentos por llamada |
+| `VOYAGE_API_KEY` / `OPENAI_API_KEY` | no | vacío | Solo para embeddings comerciales (no usados en producción) |
+
+> [!warning]
+> `.env.example` trae `LLM_UMBRAL_CONFIANZA=0.0`, que desactiva la abstención. Usar `0.6`, el valor
+> del código y de producción (ver `docs/capa2-llm.md`).
+
+## Tests
+
+```bash
+docker compose up -d postgres
+uv run alembic upgrade head
+uv run pytest                     # suite completa (~400 tests)
+uv run pytest -m "not slow"       # sin los tests que cargan el modelo e5 real
+uv run pytest tests/rag/test_integration.py -m slow   # requiere el modelo en /tmp/multilingual-e5-base
+./scripts/setup_e5_model.sh       # descarga ese modelo con curl
+uv run ruff check femiscraper/ tests/
+uv run alembic check              # models.py en sync con las migraciones
+```
+
+> [!caution]
+> Los tests usan el `DB_URL` del `.env`. **Nunca correr `pytest` contra la base de producción**:
+> algunos caminos commitean y dejan filas (`tests/test_no_deja_basura.py` lo detecta).
+
+## Reproducir las evaluaciones
+
+| Evaluación | Comando | Necesita | Resultado documentado |
+|---|---|---|---|
+| Calibración del umbral de la capa 1 | `uv run python scripts/calibrar_umbral.py --csv dataset_labels_binario.csv --label-col "Clasificador Binario" --output docs/calibracion-umbral.md` | El CSV binario (no versionado) | `docs/calibracion-umbral.md` |
+| Capa 2 contra las 73 doradas | `uv run python scripts/evaluar_capa2.py [--json salida.json]` | Extra `llm` + `OPENCODE_GO_API_KEY` | `docs/capa2-llm.md` |
+| Embeddings, BM25 e híbrido | `python scripts/evaluar_retrieval.py --json salida.json --md salida.md` | Extra `ml` y lectura de la base (p. ej., dentro de la imagen `serve`) | `docs/eval_retrieval.md`, `docs/eval_embedders.md` |
+| Generación del chatbot | `python scripts/evaluar_generacion_chatbot.py --json salida.json [--url …]` | Acceso al chatbot (crea conversaciones con un `anonymous_id` de evaluación) | Sin documento de resultados en el repo |
+
+El script de retrieval evalúa sobre el corpus congelado (`fecha_scraping < 2026-07-11`). Desde el
+2026-10-12 dos notas de esa colección salieron del corpus, así que una nueva corrida usa 204
+noticias en vez de 206 (`docs/eval_retrieval.md` § 9).
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Arquitectura, modelo de datos, clasificación, MCP, despliegue, operación, decisiones y limitaciones |
+| [docs/README.md](docs/README.md) | Índice de todos los documentos de `docs/` (resultados, ADRs, postmortems, protocolos) |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Convenciones de desarrollo y de trabajo con agentes, workflow OpenSpec |
+| `openspec/specs/` | Especificaciones vigentes por capacidad |
+| `openspec/changes/` | Cambios en curso; los terminados en `archive/` |
 
 ## No eliminar
 
-| Archivo/Directorio | Por qué |
+| Archivo o directorio | Por qué |
 |---|---|
-| `openspec/` | Specs y historial de changes del proyecto |
-| `alembic/versions/` | Historial de migraciones de schema |
-| `tests/fixtures/html/` | Snapshots HTML para tests unitarios |
-| `CLAUDE.md` / `AGENTS.md` | Instrucciones para agentes (Claude Code / OpenSpec) |
+| `openspec/` | Especificaciones e historial de cambios |
+| `alembic/versions/` | Historial de migraciones |
+| `tests/fixtures/html/` | Snapshots HTML de los medios para los tests |
+| `dataset_tipo_caso.csv` | Set dorado de la capa 2 (73 notas) |
+| `data/prompt_ufem.md` | Prompt versionado de la capa 2 (lo copia la imagen `serve`) |
+| `data/rag_eval_set.yaml` | Set de evaluación de retrieval validado por la co-directora |
+| `CLAUDE.md` / `AGENTS.md` | Instrucciones para agentes |
+
+## Licencia
+
+Ver [LICENSE](LICENSE).

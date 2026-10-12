@@ -1,182 +1,265 @@
-# Architecture — femiscraper
+# Arquitectura — femiscraper
 
-## Application Overview
-
-**femiscraper** es un pipeline de scraping + clasificación + embeddings + RAG
-diseñado para extraer noticias de la sección _policiales_ de 10 medios digitales
-de Jujuy, normalizar los artículos, persistirlos en PostgreSQL con vectores
-semánticos y exponer el corpus a agentes vía MCP.
-
-El proyecto combina procesos batch (`scrape`, `classify`, `embed`, `sample`,
-`ingest`) con un servicio HTTP opt-in: el servidor MCP (`mcp-serve`). El health
-endpoint `/health` existe solo para este servicio.
-
-**Versión:** 0.1.0  
-**Stack:** Python 3.13 · uv · PostgreSQL 16 + pgvector · SQLAlchemy 2.0 · Alembic · Docker  
-**Corpus local típico:** ~1500+ noticias (todas las fuentes policiales)
+> **Última verificación:** 2026-10-12, contra el código del commit `6d3874a` y contra el
+> despliegue en el servidor Mordor (mismo commit). Los números de corpus de este documento son
+> una foto de ese día (consultas `SELECT` sobre la base de producción); los resultados de
+> evaluación citan su documento de origen.
 
 ---
 
-## Technology Stack
+## 1. Visión general
+
+**femiscraper** es el backend del Trabajo Final de Ingeniería Informática (UNJu) *Sistema RAG+MCP
+para extracción de noticias sobre femicidios en Jujuy*. Construye y mantiene un corpus de
+**contra-datos** (D'Ignazio y Klein; Gómez, 2023) a partir de la sección policiales de 10 medios
+digitales jujeños, y lo expone a agentes conversacionales mediante el protocolo MCP.
+
+El sistema hace cuatro cosas, en este orden:
+
+1. **Scraping** de los 10 medios, con deduplicación por URL.
+2. **Clasificación en dos capas:** una compuerta binaria barata (TF-IDF + regresión logística) y
+   un LLM (DeepSeek V4 Flash vía OpenCode Go) que sub-clasifica el tipo de caso, extrae los campos
+   UFEM y actúa como segundo filtro.
+3. **Indexado semántico** de las noticias relevantes con `intfloat/multilingual-e5-base` en
+   PostgreSQL + pgvector.
+4. **Servicio MCP** (FastMCP, HTTP Streamable) con 5 tools de consulta. El consumidor en producción
+   es el chatbot **Siempre Vivas**, que hace la generación (la "G" del RAG) con su propio LLM.
+
+```mermaid
+flowchart LR
+    subgraph medios["10 medios digitales de Jujuy (sección policiales)"]
+        M[(HTML / AJAX / WP REST)]
+    end
+
+    subgraph ingest["ingest — 2×/día (06:00 y 13:00, hora de Jujuy)"]
+        S["1. scrape<br/>10 scrapers en paralelo"]
+        C1["2. classify — capa 1<br/>TF-IDF + LR, umbral 0,45<br/>relevante / irrelevante"]
+        E["3. embed<br/>multilingual-e5-base (768)<br/>solo relevantes"]
+        C2["4. extraer — capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + UFEM"]
+    end
+
+    DB[("PostgreSQL 16 + pgvector<br/>tabla noticias<br/>índice HNSW coseno")]
+
+    subgraph serve["femiscraper-mcp :8001"]
+        R[Retriever]
+        T["5 tools MCP"]
+    end
+
+    CB["chatbot Siempre Vivas<br/>(genera la respuesta)"]
+
+    M --> S --> DB
+    DB --> C1 --> DB
+    DB --> E --> DB
+    DB --> C2
+    C2 -->|"femicidio / tentativa / contexto<br/>+ campos UFEM"| DB
+    C2 -->|"no_aplica: pasa a irrelevante<br/>y se borra el embedding"| DB
+    DB --> R --> T --> CB
+    DB --> T
+```
+
+**Roles de las dos capas** (decisión de dirección, 2026-08-30):
+
+- **Capa 1 (`classify`) es la compuerta del índice.** Solo lo `relevante` se embebe
+  (`NoticiaRepository.pendientes_de_embedding` filtra `clasificacion = 'relevante'`). Lo que la capa
+  1 descarta no se vuelve a mirar.
+- **Capa 2 (`extraer`) enriquece y corrige.** Asigna `tipo_caso` y campos UFEM sobre las
+  relevantes, y cuando decide `no_aplica` degrada la noticia a `irrelevante` y le borra el
+  embedding: la saca del índice. Una noticia relevante está en el índice tenga o no `tipo_caso`.
+
+### Estado del corpus (2026-10-12, producción)
+
+| Medida | Valor | Fuente |
+|---|---:|---|
+| Noticias totales | 5.196 | `SELECT count(*) FROM noticias` |
+| `relevante` | 716 | ídem, por `clasificacion` |
+| `irrelevante` | 4.480 (incluye 388 rechazos `no_aplica` de la capa 2) | ídem |
+| `sin_clasificar` | 0 | ídem |
+| Con embedding (índice RAG) | 715 (todas `relevante`; 1 relevante pendiente de embeber) | `embedding IS NOT NULL` |
+| Procesadas por la capa 2 (`llm_model` no nulo) | 1.031 | ídem |
+| Etiquetadas a mano en capa 2 (set dorado) | 73 | `llm_model IS NULL AND tipo_caso IS NOT NULL` |
+| Marcadas para revisión (`requiere_revision`) | 52 (13 sin `tipo_caso`) | ídem |
+| Rango de `fecha` | 2025-01-02 → 2026-10-12 | `min/max(fecha)` |
+| Versión de schema | Alembic `0008` | `alembic_version` |
+| Tamaño de la tabla | 53 MB | `pg_total_relation_size` |
+
+> [!important] Notas no son casos
+> Por decisión de la co-directora (sesión B1, 2026-10-12), el informe **no publica conteos de
+> femicidios**. Un conteo de filas con `tipo_caso = 'femicidio'` cuenta **notas periodísticas**, no
+> casos: un mismo hecho puede tener decenas de notas (ver `docs/capa2-llm.md` § "El conteo de casos
+> requiere resolución de entidades" y la propuesta `openspec/changes/add-caso-entity`). Por eso este
+> documento no desagrega el corpus por `tipo_caso`.
+
+Noticias por medio (producción, 2026-10-12):
+
+| Fuente (`fuente`) | Noticias | Fecha más antigua | Fecha más reciente |
+|---|---:|---|---|
+| `todojujuy` | 1.075 | 2025-01-16 | 2026-10-12 |
+| `jujuyaldia` | 875 | 2025-01-02 | 2026-10-11 |
+| `somosjujuy` | 828 | 2026-02-02 | 2026-10-11 |
+| `eltribuno` | 661 | 2026-03-09 | 2026-10-12 |
+| `jujuyalmomento` | 587 | 2026-05-06 | 2026-10-12 |
+| `quepasajujuy` | 502 | 2026-05-02 | 2026-10-10 |
+| `pregon` | 363 | 2026-01-02 | 2026-10-08 |
+| `elsubmarino` | 160 | 2025-01-06 | 2026-10-11 |
+| `portaldelnorte` | 125 | 2025-01-06 | 2026-10-01 |
+| `jujuynoticias` | 20 | 2025-01-24 | 2026-10-01 |
+
+La cobertura temporal es despareja porque varios medios no exponen histórico más allá de cierta
+profundidad de paginación (ver `docs/sondeo-historico-2026-05-16.md` y
+`docs/sondeo-historico-2020-2026-05-17.md`).
+
+---
+
+## 2. Stack tecnológico
+
+Versiones mínimas declaradas en `pyproject.toml` (las exactas están en `uv.lock`).
 
 | Componente | Tecnología | Versión |
 |---|---|---|
-| Lenguaje | Python | 3.13 |
-| Gestor de paquetes | uv | (lockfile en `uv.lock`) |
-| Base de datos | PostgreSQL + pgvector | imagen `pgvector/pgvector:pg16` |
-| ORM | SQLAlchemy | ≥2.0.49 |
-| Migraciones | Alembic | ≥1.18.4 |
-| Scraping HTTP | requests | ≥2.33.1 |
-| Parsing HTML | BeautifulSoup4 | ≥4.14.3 |
-| Configuración | pydantic-settings | ≥2.13.1 |
-| Logging | loguru | ≥0.7.3 |
-| Fechas | python-dateutil, dateparser | ≥2.9 / ≥1.4 |
-| Driver Postgres | psycopg[binary] | ≥3.3.3 |
-| Vectores | pgvector | ≥0.3 |
-| Clasificador | scikit-learn (TF-IDF + LR) | ≥1.6 |
-| Embeddings locales | sentence-transformers (extra `ml`) | ≥5.5.1 |
-| LLM capa 2 | litellm (extra `llm`) + DeepSeek V4 Flash vía OpenCode Go | ≥1.70 |
-| MCP server | mcp[cli] + uvicorn | ≥1.27 / ≥0.48 |
-| Tests | pytest + pytest-postgresql | ≥9.0 / ≥8.0 |
-| Lint | ruff | ≥0.15 |
-| Contenedores | Docker + docker-compose | — |
+| Lenguaje | Python | 3.13 (`.python-version`) |
+| Gestor de paquetes | uv | lockfile `uv.lock` |
+| Base de datos | PostgreSQL + pgvector | imagen `pgvector/pgvector:pg16`; en producción PostgreSQL 16.14 y extensión `vector` 0.8.2 |
+| ORM / migraciones | SQLAlchemy / Alembic | ≥ 2.0.49 / ≥ 1.18.4 |
+| Driver | psycopg[binary] | ≥ 3.3.3 |
+| Scraping | requests + BeautifulSoup4 | ≥ 2.33.1 / ≥ 4.14.3 |
+| Fechas | python-dateutil, dateparser | ≥ 2.9 / ≥ 1.4 |
+| Configuración | pydantic-settings | ≥ 2.13.1 |
+| Capa 1 | scikit-learn (TF-IDF + LogisticRegression) | ≥ 1.6 |
+| Embeddings locales | sentence-transformers (extra `ml`) | ≥ 5.5.1 |
+| Capa 2 | litellm + tenacity (extra `llm`) | ≥ 1.70 / ≥ 9.0 |
+| BM25 (evaluación) | rank-bm25 | ≥ 0.2.2 |
+| Servidor MCP | mcp[cli] (FastMCP) + uvicorn | ≥ 1.27.2 / ≥ 0.48 |
+| Tests | pytest, pytest-postgresql, responses | ≥ 9.0.3 / ≥ 8.0 / ≥ 0.26 |
+| Lint | ruff | ≥ 0.15.11 |
+| Contenedores | Docker + Docker Compose | en Mordor: Docker 29.7.2, Compose v5.4.0 |
+
+Extras opcionales: `ml` (embeddings), `llm` (capa 2), `eval` (jupyter, pandas, clientes OpenAI y
+Voyage para evaluaciones exploratorias).
 
 ---
 
-## High-level data flow
+## 3. Estructura del repositorio y módulos
 
-```mermaid
-flowchart TB
-    subgraph ingesta["Ingesta automática — `ingest` (scrape → classify → embed → extraer)"]
-        MED[Medios digitales<br/>10 fuentes policiales]
-        SCR[scrape · F2<br/>extracción y normalización]
-        DB[(PostgreSQL<br/>noticias)]
-        CLF[classify · capa 1<br/>ML binario TF-IDF + LR<br/>relevante / irrelevante]
-        EMB[embed · F4<br/>e5-base → pgvector + HNSW]
-        EX[extraer · capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + UFEM]
-    end
-
-    subgraph servicio["Servicio — MCP / RAG"]
-        RET[Retriever<br/>búsqueda semántica coseno]
-        MCP[MCP tools<br/>HTTP Streamable · :8001/mcp]
-        CLI[CLI search · sample · stats]
-    end
-
-    MED --> SCR --> DB
-    DB --> CLF
-    CLF -->|"irrelevante — no se indexa"| X[("descartada")]
-    CLF -->|"relevante — compuerta del RAG"| EMB
-    EMB --> RET --> MCP
-    RET --> CLI
-    DB --> EX
-    EX -->|"escribe tipo_caso · victima · agresor · vinculo · modalidad"| DB
-    MCP --> AG[Agentes · chatbot-sv · OpenCode · Claude]
+```
+femiscraper/
+├── main.py              CLI (argparse): 11 subcomandos — ver §10
+├── config.py            Settings (pydantic-settings, lee .env)
+├── ingest.py            IngestPipeline, advisory_lock, format_resumen
+├── scrapers/            BaseScraper (ABC) + 10 scrapers + ScraperRunner (threads)
+├── pipeline/            cleaner.clean_text, normalizer.normalize_date
+├── storage/             db (engine/SessionLocal), models (Noticia), repository, schemas
+├── dataset/             DatasetSampler: muestra estratificada por fuente → CSV
+├── classifier/          capa 1: trainer, predictor (umbral 0,45), batch, calibracion
+│                        capa 2 ML descartada: subclassifier, evaluacion_tipo_caso
+├── llm/                 capa 2 LLM: extractor, schemas, prompt, batch, evaluacion
+├── embeddings/          Embedder (ABC), LocalEmbedder, VoyageEmbedder, OpenAIEmbedder, pipeline
+├── rag/                 Retriever, RAGFilters; eval/ (BM25, métricas IR, carga del eval set)
+└── mcp_server/          server (FastMCP + /health), deps, schemas (Pydantic)
+alembic/versions/        migraciones 0001–0008
+scripts/                 evaluaciones, calibración, backup/restore, crontab, setup del modelo
+data/                    prompt_ufem.md, rag_eval_set.yaml, eval_generacion.json
+docs/                    resultados, ADRs, postmortems, protocolos (índice: docs/README.md)
+openspec/                specs vigentes, changes activos y archivados
+tests/                   ~400 tests (pytest) — ver README § Tests
 ```
 
-**Dos capas de clasificación, roles distintos:**
-
-- **Capa 1 — `classify` (binaria, ML): es la compuerta del RAG.** Decide `relevante`/`irrelevante`; solo lo `relevante` se embebe e indexa (`pendientes_de_embedding` filtra `clasificacion = 'relevante'`). Es masiva, reproducible y corre con el joblib local.
-- **Capa 2 — `extraer` (LLM): enriquece, no gatea.** Corre sobre las mismas `relevante`, como stage final del `ingest` (o bajo demanda), y escribe `tipo_caso` + campos UFEM (`victimas`, `agresores`, `vinculo`, `modalidad`, …). Una noticia entra al RAG tenga o no `tipo_caso`.
-
-Orquestación batch: `ingest` = `scrape → classify → embed → extraer` (con
-advisory lock de Postgres anti-solapamiento). La etapa `extraer` (capa 2 LLM)
-procesa solo las relevantes sin `tipo_caso` nuevas; si falta `OPENCODE_GO_API_KEY`
-degrada graceful (`skipped_sin_key`) y la ingesta continúa.
-
----
-
-## Project Structure
-
-```mermaid
-flowchart TB
-    ROOT[femiscraper/]
-    ROOT --> MAIN["femiscraper/"]
-    ROOT --> ALEMBIC["alembic/versions/"]
-    ROOT --> TESTS["tests/"]
-    ROOT --> SCRIPTS["scripts/"]
-    ROOT --> DOCS["docs/"]
-    ROOT --> MISC["models/ · data/ · docker-compose.yml · Dockerfile<br/>pyproject.toml · .env.example · opencode.json"]
-
-    MAIN --> M1["main.py — CLI: scrape · stats · sample · embed · search<br/>mcp-serve · train · classify · ingest · extraer"]
-    MAIN --> M2["config.py — Settings (pydantic-settings)"]
-    MAIN --> M3["ingest.py — IngestPipeline · advisory_lock · format_resumen"]
-    MAIN --> M4["scrapers/ — 10 scrapers + BaseScraper + ScraperRunner"]
-    MAIN --> M5["pipeline/ — cleaner · normalizer"]
-    MAIN --> M6["dataset/ — DatasetSampler → CSV etiquetado"]
-    MAIN --> M7["classifier/ — capa 1 · TF-IDF + LR<br/>trainer · predictor · batch"]
-    MAIN --> M8["llm/ — capa 2 · extractor · schemas · prompt<br/>evaluacion · batch (extraer)"]
-    MAIN --> M9["embeddings/ — Embedder ABC · local/voyage/openai · pipeline"]
-    MAIN --> M10["rag/ — retriever · filters · eval/"]
-    MAIN --> M11["mcp_server/ — server · deps · schemas"]
-    MAIN --> M12["storage/ — db · models · repository · schemas"]
-
-    ALEMBIC --> AL1["0001_initial · 0002_pgvector · 0003_hnsw<br/>0004_clasificacion_binaria · 0005_score_tipo_caso<br/>0006_llm_fields · 0007_no_aplica_y_revision"]
-    SCRIPTS --> SC1["crontab · setup_e5_model.sh · backup/restore · validate_sources.py"]
-    DOCS --> DC1["mcp-client-config · mcp-chatbot-sv-conexion<br/>adr/0001-monolito-modular · …"]
-```
-
----
-
-## MCP Server
-
-`femiscraper/mcp_server/server.py` define `FastMCP("femiscraper")` como app ASGI
-con HTTP Streamable en `settings.MCP_PATH` (`/mcp`). El subcomando `mcp-serve`
-lo arranca con uvicorn (`MCP_HOST`, `MCP_PORT`, `EMBEDDING_MODEL`).
-
-### Tools
-
-| Tool | Backend | Descripción |
+| Módulo | Responsabilidad | Entradas → salidas |
 |---|---|---|
-| `buscar_noticias` | `Retriever` | Retrieval semántico; filtros clasificación/fuente/fechas |
-| `consultar_caso` | `obtener_por_id` | Contenido completo + JSONB entidades + campos UFEM (`tipo_caso`, `victimas`, `agresores`, `vinculo`, `modalidad`, …) |
-| `estadisticas` | `agregados` | Totales por clasificación, fuente, departamento |
-| `listar_por_filtros` | `listar_por_filtros` | Metadatos sin embeddings |
-| `buscar_texto` | `buscar_texto` | Lexical en título/contenido (`ILIKE`) |
-
-### Protocolo / paths
-
-- Path canónico **sin** trailing slash: `/mcp` (POST a `/mcp/` → **307**).
-- Transport: **HTTP Streamable** (no SSE legacy puro).
-- `GET /health` → `200 {"status":"ok"}` si el retriever está listo; `503` en startup.
-- Sin auth ni rate limiting (demo local).
-
-### Defaults de bind
-
-| Setting | Default |
-|---|---|
-| `MCP_HOST` | `0.0.0.0` |
-| `MCP_PORT` | **8001** |
-| `MCP_PATH` | `/mcp` |
-
-Puerto **8001** (no 8000): en el host de deploy convive con `chatbot-api` en
-`:8000`. Clientes: `opencode.json`, `.mcp.json` → `http://localhost:8001/mcp`.
-
-### Deployment
-
-```bash
-docker compose up -d postgres femiscraper-mcp
-curl -sf http://localhost:8001/health
-```
-
-- Imagen target `serve` (incluye extra `ml`).
-- Volume `hf_cache` para no re-descargar el modelo e5 en cada restart.
-- Healthcheck: `curl -f http://localhost:8001/health` (`start_period: 30s`).
-- En `docker-compose.yml`, `postgres` y `femiscraper-mcp` se publican solo en
-  `127.0.0.1` (no expuestos a la red). Las credenciales (`POSTGRES_PASSWORD`,
-  `DB_URL`) se leen de `.env`, no se hardcodean en el compose.
-
-Integración con chatbot Siempre Vivas: ver
-[`docs/mcp-chatbot-sv-conexion.md`](docs/mcp-chatbot-sv-conexion.md).  
-Clientes genéricos: [`docs/mcp-client-config.md`](docs/mcp-client-config.md).
-
-Lifespan: carga el `Retriever` (y el embedder) **una sola vez**; cada tool abre
-sesión SQLAlchemy corta o reutiliza el singleton.
+| `scrapers/` | Descargar listados y artículos, extraer título, cuerpo y fecha | URL de sección → `RawArticle` (generador) |
+| `scrapers/runner.py` | Correr los 10 scrapers en paralelo, limpiar texto y persistir | `RawArticle` → filas `noticias` + `ScrapeStats` |
+| `pipeline/` | `clean_text`: HTML → texto plano, colapsa espacios. `normalize_date`: descarta fechas anteriores a `FECHA_LIMITE` | — |
+| `storage/` | Único punto de acceso a la tabla `noticias` (patrón Repository) | — |
+| `dataset/` | Muestreo para etiquetado manual (n=48 por fuente, seed 42, CSV UTF-8 con BOM) | corpus → CSV |
+| `classifier/` | Capa 1: entrenamiento, calibración del umbral y clasificación batch | `sin_clasificar` → `relevante`/`irrelevante` + score |
+| `llm/` | Capa 2: una llamada al LLM por noticia, validación con Pydantic, persistencia | `relevante` sin procesar → `tipo_caso`, UFEM, auditoría |
+| `embeddings/` | Generar y guardar vectores; validar dimensión | `relevante` sin embedding → `embedding vector(768)` |
+| `rag/` | Recuperación por similitud coseno con filtros | consulta → `RetrievalResult` |
+| `mcp_server/` | Exponer el corpus como tools MCP + `/health` | JSON-RPC MCP → modelos Pydantic |
+| `ingest.py` | Orquestar las 4 etapas con reintentos y lock | — |
 
 ---
 
-## Scraper Layer
+## 4. Pipeline de ingesta
 
-### RawArticle (dataclass)
+### 4.1 Etapas
+
+`python -m femiscraper.main ingest` (`cmd_ingest` en `main.py`) arma 4 etapas y las ejecuta con
+`IngestPipeline` (`ingest.py`):
+
+| # | Etapa | Qué hace | Sobre qué filas | Detalle que reporta |
+|---|---|---|---|---|
+| 1 | `scrape` | Corre los 10 scrapers (`ScraperRunner`) | URLs nuevas desde `FECHA_LIMITE` | `guardadas`, `duplicadas`, `invalidas` |
+| 2 | `classify` | Capa 1 con `models/classifier.joblib` | `clasificacion = 'sin_clasificar'` | conteo por clase |
+| 3 | `embed` | e5-base, lotes de 32 | `relevante` con `embedding IS NULL` | `embebidas`, `fallidas` |
+| 4 | `extraer` | Capa 2 vía LLM | `relevante` con `tipo_caso IS NULL AND llm_model IS NULL` | `total`, `no_aplica`, `abstenciones`, `errores_llm`, `con_ufem` |
+
+Comportamiento (verificado en `ingest.py` y `main.py`):
+
+- **Secuencial con corte:** si una etapa falla después de sus reintentos, las siguientes no corren.
+- **Reintentos:** `--retries` (default 1) con backoff exponencial `backoff_base × 2^(intento−1)`
+  (`--backoff-base`, default 30 s). `KeyboardInterrupt` y `SystemExit` no se reintentan.
+- **Lock anti-solapamiento:** `pg_try_advisory_lock(764301001)` en una conexión dedicada. Si otra
+  ingesta lo tiene, la corrida termina con exit 0 sin hacer nada.
+- **Resumen estable para logs:** `format_resumen` imprime `INGEST RESUMEN`, una línea por etapa y
+  `TOTAL: ok|FALLO`. Exit code 0 si todas las etapas terminaron bien, 1 si no.
+- **Degradación de la capa 2:** sin `OPENCODE_GO_API_KEY` la etapa devuelve `skipped_sin_key` y el
+  ingest sigue. Si había cola y **todas** las noticias fallaron, la etapa lanza `RuntimeError` y el
+  resumen dice `FALLO` (corrección del postmortem de la capa 2). Errores parciales no tumban la
+  ingesta.
+- **Idempotencia:** cada etapa toma solo lo que le falta (URL no existente, `sin_clasificar`,
+  sin embedding, sin procesar por la capa 2). Re-ejecutar no duplica trabajo.
+
+Ejemplo real (log del scheduler en producción, 2026-10-12 13:00 hora de Jujuy):
+
+```
+INGEST RESUMEN
+  scrape: ok  intentos=1  11 guardadas, 0 duplicadas, 0 invalidas  (75.3s)
+  classify: ok  intentos=1  3 relevante, 8 irrelevante  (2.4s)
+  embed: ok  intentos=1  3 embebidas, 0 fallidas  (16.2s)
+  extraer: ok  intentos=1  3 total, 2 no_aplica, 0 abstenciones, 0 errores_llm, 0 con_ufem  (14.1s)
+  TOTAL: ok  (108.0s)
+```
+
+### 4.2 Scheduler
+
+```mermaid
+flowchart LR
+    SCH["scheduler<br/>docker:cli + tzdata<br/>BusyBox crond -f -d 2<br/>TZ=America/Argentina/Jujuy"]
+    CT["scripts/crontab<br/>0 6 * * * y 0 13 * * *"]
+    SOCK[/"/var/run/docker.sock"/]
+    IJ["docker compose run --rm ingest-job<br/>(imagen serve, efímero)"]
+    PG[(postgres)]
+    SCH -- lee --> CT
+    SCH -- vía --> SOCK --> IJ --> PG
+    IJ -. "salida >> /proc/1/fd/1" .-> SCH
+```
+
+- El servicio `scheduler` (profile `cron`) corre BusyBox `crond` en primer plano. A las 06:00 y 13:00
+  (hora de Jujuy) ejecuta `cd <proyecto> && docker compose run --rm ingest-job`, usando el socket de
+  Docker del host. La salida del job se redirige al stdout del PID 1, así que aparece en
+  `docker logs femiscraper-scheduler-1`.
+- Tres restricciones de BusyBox `crond` que ya causaron un incidente
+  (`docs/postmortem-scheduler-crond.md`):
+  1. **El crontab tiene que ser de root.** `crond` descarta en silencio los crontabs cuyo dueño no
+     coincide con el nombre del archivo. Por eso el compose monta `scripts/crontab` en
+     `/etc/crontab.src` y el `command` lo copia a `/etc/crontabs/root` con `chown root:root` y
+     `chmod 600` antes de `exec crond`. Editar el crontab requiere reiniciar el servicio.
+  2. **Log a stderr (`-d 2`), nunca a syslog (`-l`).** En el contenedor no hay syslog.
+  3. **Path absoluto inlineado** en cada línea del crontab (BusyBox no soporta `VAR=valor`) y
+     `tzdata` instalado en la imagen para que `TZ` tenga efecto.
+- El proyecto se monta en el mismo path absoluto que en el host (`.:${PWD}`), para que el
+  `docker compose run` interno resuelva las rutas relativas del compose igual que afuera.
+- Guard de regresión: `tests/test_scheduler_config.py`.
+
+En Mordor el crontab apunta a `/home/nicro/code/femiscraper`, que es un symlink a
+`/data/nicro/code/femiscraper` (donde está el clon). El scheduler se creó desde
+`/home/nicro/code/femiscraper`, así que el mount y el `cd` coinciden.
+
+---
+
+## 5. Capa de scraping
+
+### 5.1 Contrato
 
 ```python
 @dataclass
@@ -189,383 +272,594 @@ class RawArticle:
     fuente: str           # ID canónico del medio
 ```
 
-### BaseScraper (ABC)
+`BaseScraper` (`scrapers/base.py`):
 
-- Constructor: `fecha_limite`, `delay_articulo`, `delay_pagina`, `user_agent`, `timeout`
-- `fuente` (property) + `scrape(repo=None) -> Iterator[RawArticle]` (generator)
-- `_get(url)`: retry backoff `[5s, 15s, 45s]` + jitter; aplica `delay_articulo`
-- Todos: `session.verify = False` (certs inválidos en los medios)
+- Constructor inyectable: `fecha_limite`, `delay_articulo` (2,0 s), `delay_pagina` (3,0 s),
+  `user_agent`, `timeout` (15 s).
+- `scrape()` es un **generador**: produce artículos de a uno y nunca acumula en memoria.
+- `_get(url)`: hasta 3 reintentos con esperas de 5, 15 y 45 s; tras cada GET exitoso espera
+  `delay_articulo` + jitter uniforme de 0–0,5 s.
+- Todos los scrapers usan `session.verify = False`: varios medios tienen certificados inválidos.
 
-### Scrapers (10/10)
+Algoritmo común: recorrer el listado de policiales (paginado o API); por cada URL, si
+`fecha < fecha_limite` se corta, si la URL ya existe se saltea (`repo.existe`), si no se descarga y se
+produce; una página vacía corta el recorrido.
 
-| Scraper | Fuente | Estrategia | Detalles |
+### 5.2 Medios
+
+| Scraper | `fuente` | Estrategia | Particularidades |
 |---|---|---|---|
-| `ElTribunoScraper` | eltribuno | HTML paginado | Fecha desde URL `/YYYY/MM/DD/` |
-| `SomosJujuyScraper` | somosjujuy | HTML paginado | Fecha en JSON-LD |
-| `JujuyAlMomentoScraper` | jujuyalmomento | HTML paginado | Fecha en JSON-LD |
-| `ElSubmarinoScraper` | elsubmarino | HTML, **2 tags** | `femicidio` + `violencia-de-genero` |
-| `PregonScraper` | pregon | AJAX | `X-Requested-With`; IDs pueden ser negativos |
-| `TodoJujuyScraper` | todojujuy | HTML paginado | Fecha en texto español |
-| `QuePasaJujuyScraper` | quepasajujuy | `?page=N` | Fecha español abreviado |
-| `JujuyNoticiasScraper` | jujuynoticias | WP REST API | `search=policial` |
-| `PortalDelNorteScraper` | portaldelnorte | HTML paginado | Dominio `portaldelnortejujuy.com.ar` |
-| `JujuyAlDiaScraper` | jujuyaldia | WP REST API | Cat. policiales id=6; 100 posts/req |
+| `ElTribunoScraper` | `eltribuno` | HTML paginado | Fecha desde la URL `/YYYY/MM/DD/` |
+| `SomosJujuyScraper` | `somosjujuy` | HTML paginado | Fecha en JSON-LD |
+| `JujuyAlMomentoScraper` | `jujuyalmomento` | HTML paginado | Fecha en JSON-LD |
+| `ElSubmarinoScraper` | `elsubmarino` | HTML, 2 tags | `femicidio` + `violencia-de-genero` |
+| `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos |
+| `TodoJujuyScraper` | `todojujuy` | HTML paginado | Fecha en texto ("19 de abril de 2026") |
+| `QuePasaJujuyScraper` | `quepasajujuy` | `?page=N` | Fecha en español abreviado |
+| `JujuyNoticiasScraper` | `jujuynoticias` | WP REST API | `search=policial` |
+| `PortalDelNorteScraper` | `portaldelnorte` | HTML paginado | Dominio `portaldelnortejujuy.com.ar` |
+| `JujuyAlDiaScraper` | `jujuyaldia` | WP REST API | Categoría policiales id 6; 100 posts por request |
 
-Patrones HTML: `openspec/references/crashscraper-patterns.md`.
+Patrones HTML de referencia: `openspec/references/crashscraper-patterns.md`. Validación inicial de
+las fuentes: `docs/validacion-fuentes-2026-04-19.md`.
 
-### Comportamiento canónico
+### 5.3 ScraperRunner
 
-1. Fetch listado policiales (paginado o API)
-2. Extraer URLs/fechas
-3. Por URL: si `fecha < fecha_limite` → stop; si `repo.existe(url)` → skip; else fetch + yield
-4. Página vacía → break
-
-### ScraperRunner
-
-`ThreadPoolExecutor` (`max_workers = len(scrapers)`), sesión SQLAlchemy por
-scraper, `list[ScrapeStats]` (`guardadas` / `duplicadas` / `invalidas`).
+`ThreadPoolExecutor` con un worker por scraper (I/O-bound, sin asyncio), una sesión SQLAlchemy por
+scraper, `clean_text` sobre el contenido, y `ScrapeStats` (`guardadas`, `duplicadas`, `invalidas`)
+por medio. **Deduplicación por URL exacta**: varias notas del mismo hecho se conservan a propósito.
 
 ---
 
-## Pipeline Layer
+## 6. Modelo de datos
 
-- **`cleaner.clean_text`** — texto plano, whitespace, quita boilerplate
-- **`normalizer.normalize_date`** — multi-formato (ES, ISO, WP, …)
+### 6.1 Tabla `noticias`
 
----
+Definida en `femiscraper/storage/models.py`; el schema se crea **solo** con Alembic
+(`alembic upgrade head`), nunca con `create_all()`.
 
-## Storage Layer
+| Grupo | Columna | Tipo | Nulo | Quién la escribe |
+|---|---|---|---|---|
+| Identidad | `id` | `BIGINT` PK autoincremental | no | — |
+| | `url` | `VARCHAR(512)` UNIQUE | no | scrape |
+| | `fuente` | `VARCHAR(100)` | no | scrape |
+| Contenido | `titulo` | `VARCHAR(512)` | no | scrape |
+| | `contenido` | `TEXT` (texto plano) | no | scrape |
+| | `contenido_crudo` | `TEXT` (HTML) | sí | scrape |
+| | `fecha` | `DATE` (publicación) | no | scrape |
+| | `fecha_scraping` | `TIMESTAMPTZ`, default `now()` | sí | base |
+| Capa 1 | `clasificacion` | `clasificacion_enum`: `relevante`, `irrelevante`, `sin_clasificar` (default) | no | classify; capa 2 la baja a `irrelevante` |
+| | `score_clasificacion` | `FLOAT` (P(relevante) o 1 − P) | sí | classify |
+| Capa 2 | `tipo_caso` | `tipo_caso_enum`: `femicidio`, `tentativa`, `contexto`, `no_aplica` | sí | extraer / etiquetado manual |
+| | `score_tipo_caso` | `FLOAT` (confianza del LLM) | sí | extraer |
+| | `requiere_revision` | `BOOLEAN` (duda del LLM) | sí | extraer |
+| | `llm_model` | `VARCHAR(100)` | sí | extraer (NULL = etiqueta manual) |
+| | `llm_fecha_extraccion` | `TIMESTAMPTZ` | sí | extraer |
+| Entidades | `victimas`, `agresores`, `lugares` | `JSONB` (listas de objetos `{nombre, edad?}`, `{nombre}`, `{nombre, tipo?}`) | sí | extraer (solo `femicidio`/`tentativa`) |
+| UFEM | `contexto_femicida` | `contexto_femicida_enum` (default `sin_clasificar`) | no | — (ver nota) |
+| | `vinculo`, `modalidad`, `lugar_tipo`, `departamento`, `municipio` | `VARCHAR(100)` | sí | extraer |
+| | `denuncias_previas` | `BOOLEAN` | sí | extraer |
+| | `estado_judicial` | `estado_judicial_enum` (default `sin_dato`) | no | extraer |
+| Interseccionalidad | `victima_menor`, `victima_trans`, `victima_migrante`, `victima_pueblo_orig` | `BOOLEAN` | sí | extraer |
+| | `victima_adulta_mayor`, `victima_discapacidad` | `BOOLEAN` | sí | — (ver nota) |
+| Embeddings | `embedding` | `vector(768)` | sí | embed; capa 2 lo borra en `no_aplica` |
+| | `embedding_model`, `embedding_at` | `VARCHAR(100)`, `TIMESTAMPTZ` | sí | embed |
 
-### Conexión
+> Nota: `contexto_femicida`, `victima_adulta_mayor` y `victima_discapacidad` existen en el schema
+> (diseño UFEM de la migración `0001`) pero ningún componente actual las completa: el schema de
+> salida del LLM (`llm/schemas.py`) no las incluye.
 
-```python
-engine = create_engine(settings.DB_URL, pool_pre_ping=True, pool_size=5, max_overflow=10)
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
-```
+**Índices:** `noticias_pkey`, `noticias_url_key` (UNIQUE), `idx_fecha`, `idx_clasificacion`,
+`idx_fuente`, `idx_departamento`, `idx_victimas_gin` (GIN sobre `victimas`) e
+`idx_noticias_embedding_hnsw` (HNSW, `vector_cosine_ops`, `m = 16`, `ef_construction = 64`).
+Verificados en producción con `pg_indexes`.
 
-PostgreSQL siempre (no SQLite). Dev: `localhost:5432`; containers: host `postgres`.
+**Invariantes** (aplicados en `NoticiaRepository.persistir_extraccion`):
 
-### Modelo Noticia
+- Solo una noticia `relevante` puede recibir `tipo_caso`.
+- `no_aplica` ⟹ `clasificacion = 'irrelevante'` y `embedding = NULL`.
+- Campos UFEM y entidades solo si `tipo_caso ∈ {femicidio, tentativa}` (desde `0008`).
+- Una etiqueta existente no se sobrescribe sin `--force`.
 
-Tabla `noticias`:
+### 6.2 Migraciones
 
-**Identidad (F2):** `id`, `url` UNIQUE, `fuente`  
-**Contenido (F2):** `titulo`, `contenido`, `contenido_crudo`, `fecha`, `fecha_scraping`  
-**Clasificación (F3):** `clasificacion` ENUM (`femicidio`|`tentativa`|`irrelevante`|`sin_clasificar`), `score_clasificacion`  
-**Entidades NER (F3):** `victimas`, `agresores`, `lugares` (JSONB)  
-**UFEM (F3):** `contexto_femicida`, `vinculo`, `modalidad`, `lugar_tipo`, `departamento`, `municipio`, `denuncias_previas`, `estado_judicial`  
-**Interseccionalidad (F3):** flags BOOLEAN nullable (`victima_menor`, `_trans`, …)  
-**Embeddings (F4):** `embedding vector(EMBEDDING_DIM)`, `embedding_model`, `embedding_at`
-
-**Índices:** `idx_fecha`, `idx_clasificacion`, `idx_fuente`, `idx_departamento`,
-GIN `victimas`, HNSW coseno `idx_noticias_embedding_hnsw` (migración `0003`,
-post primer embed).
-
-### NoticiaRepository
-
-| Método | Fase | Descripción |
+| Revisión | Fecha | Cambio |
 |---|---|---|
-| `existe` / `guardar` | F2 | Dedup URL; `(GuardarResult, Noticia \| None)` |
-| `sin_clasificar` / `actualizar_clasificacion` | F3 | Clasificador |
-| `actualizar_entidades` / `actualizar_contexto_ufem` | F3 | NER / UFEM |
-| `contar_por_fuente` / `muestrear_fuente` | F3 | DatasetSampler |
-| `pendientes_de_embedding` / `guardar_embedding` | F4 | Pipeline embeddings |
-| `buscar_por_similitud` | F4/F5 | ANN coseno (HNSW) |
-| `obtener_por_id` | F5/F6 | Detalle caso |
-| `agregados` | F5/F6 | Stats por clasificación/fuente/depto |
-| `listar_por_filtros` | F5/F6 | Filtros compuestos |
-| `por_fuente` / `por_departamento` / `por_rango_fechas` | F5/F6 | Filtros simples |
-| `femicidios_confirmados` | F5/F6 | `femicidio` ∪ `tentativa` |
-| `buscar_texto` | F5/F6 | Lexical `ILIKE` |
+| `0001_initial` | 2026-04-25 | Tabla `noticias`, enums (`clasificacion_enum` ternario original, `contexto_femicida_enum`, `estado_judicial_enum`), índices base |
+| `0002_pgvector` | 2026-05-22 | `CREATE EXTENSION vector`; columnas `embedding vector(768)`, `embedding_model`, `embedding_at`; quita `chroma_id`/`embeddings_ok` |
+| `0003_hnsw_index` | 2026-05-22 | Índice HNSW coseno (aplicar después de poblar embeddings) |
+| `0004_clasificacion_binaria` | 2026-08-12 | `clasificacion_enum` pasa a binario (`femicidio`/`tentativa` → `relevante`); nueva columna `tipo_caso` (`femicidio`, `tentativa`, `contexto`). Downgrade con pérdida |
+| `0005_score_tipo_caso` | 2026-08-25 | `score_tipo_caso` |
+| `0006_llm_fields` | 2026-08-30 | `llm_model`, `llm_fecha_extraccion` |
+| `0007_no_aplica_y_revision` | 2026-08-30 | Valor `no_aplica` en `tipo_caso_enum`; columna `requiere_revision`. Separa rechazo de duda |
+| `0008_limpiar_ufem_sin_caso` | 2026-08-30 | Limpieza de datos: borra UFEM/entidades de notas que no son `femicidio`/`tentativa` (el LLM había inventado nombres). Irreversible por diseño |
 
-`GuardarResult`: `GUARDADA` | `DUPLICADA` | `INVALIDA`.
-
-Schema solo vía Alembic (`alembic upgrade head`), nunca `create_all()`.
+Producción está en `0008`.
 
 ---
 
-## Classifier Layer (F3)
+## 7. Clasificación en dos capas
 
-`femiscraper/classifier/`:
+### 7.1 Por qué dos capas
 
-| Pieza | Rol |
-|---|---|
-| `ClassifierTrainer` | Lee CSV etiquetado; pipeline TF-IDF (1–2 grams) + `LogisticRegression(class_weight=balanced)`; CV estratificado; persiste `joblib` |
-| `Predictor` | Carga `models/classifier.joblib`; `predict(textos) → list[(label, score)]` |
-| `classify_pending` | Batch sobre `sin_clasificar()`; usado por CLI `classify` e `IngestPipeline` |
+El diseño original era un clasificador ternario (`femicidio` / `tentativa` / `irrelevante`). Con
+398 noticias etiquetadas (23 `femicidio`, 19 `tentativa`) logró **F1 macro 0,653**, debajo del
+criterio de 0,80 (`docs/clasificador-resultados-f3b.md`). En reunión con la co-directora
+(2026-06-15, ratificada el 2026-07-10) se reformuló a un esquema de dos capas
+(`docs/protocolo-etiquetado-binario.md`):
 
-Entrenamiento:
+- **Capa 1:** binaria, relevancia temática (¿la nota trata violencia de género contra mujeres?).
+- **Capa 2:** granularidad (`femicidio` / `tentativa` / `contexto`) solo sobre lo relevante.
 
-```bash
-uv run python -m femiscraper.main train --csv data/….csv --output models/classifier.joblib
-```
+### 7.2 Capa 1 — TF-IDF + regresión logística
 
-El `.joblib` **no** va a git; hay que entrenarlo antes de builds que corran `ingest`.
+| Aspecto | Valor | Fuente |
+|---|---|---|
+| Modelo | `TfidfVectorizer(ngram_range=(1,2), max_features=50000, sublinear_tf=True)` + `LogisticRegression(class_weight='balanced', max_iter=1000, C=1.0)` | `classifier/trainer.py` |
+| Texto de entrada | `titulo + " " + contenido` | `classifier/batch.py` |
+| Dataset | 398 noticias, 70 `relevante` (prevalencia 0,176), columna `Clasificador Binario` de `dataset_labels_binario.csv` | `docs/calibracion-umbral.md` |
+| Umbral de decisión | **0,45** sobre P(`relevante`) | `classifier/predictor.py` (`UMBRAL_RELEVANTE_DEFAULT`) |
+| AUC-PR / ROC-AUC | 0,886 / 0,959 | `docs/calibracion-umbral.md` |
+| **F1(`relevante`), CV anidada 5×5** | **0,806 ± 0,103** (P 0,798, R 0,814) | ídem |
+| Criterio del TF | F1(`relevante`) ≥ 0,80 → cumplido | ídem |
+| Artefacto | `models/classifier.joblib` (no versionado en git) | `.gitignore` |
 
-### Capa 2 — `tipo_caso` + campos UFEM vía LLM (2026-08-30)
+El umbral 0,45 se eligió en un fold interno en los 5 folds externos (estable) y prioriza el recall:
+la capa 2 filtra después los falsos positivos. Reproducción: `scripts/calibrar_umbral.py`.
 
-> El sub-clasificador estadístico de capa 2 dio **resultado negativo** (precisión
-> `femicidio` 0.683 < 0.90 con 73 ejemplos — ver `docs/subclasificador-tipo-caso.md`).
-> La capa 2 se implementa con **DeepSeek V4 Flash vía OpenCode Go** (el mismo
-> modelo del sv-chatbot, ADR-001 del vault): clasifica `tipo_caso` y extrae los
-> campos UFEM en una sola pasada. Evaluación contra las 73 doradas: F1 macro
-> **0.908**, precisión `femicidio` **0.92**, cobertura **89%** (`docs/capa2-llm.md`).
+> [!warning] Reproducibilidad
+> `dataset_labels_binario.csv` (el set de entrenamiento de la capa 1) está en `.gitignore`. Existe en
+> el clon del servidor pero no en el repositorio. Sin ese archivo no se puede re-entrenar ni
+> recalibrar la capa 1 desde un clon limpio.
 
-`femiscraper/llm/`:
+### 7.3 Capa 2 — primer intento: sub-clasificador estadístico (descartado)
 
-| Pieza | Rol |
-|---|---|
-| `ExtractorLLM` | 1 llamada/noticia (LiteLLM, temperature 0.1) → `ResultadoExtraccion` (JSON validado con Pydantic) |
-| `schemas.py` | `ResultadoExtraccion`: `tipo_caso`, `confianza`, `requiere_revision`, campos UFEM + flags interseccionales |
-| `prompt.py` | Lee el prompt versionado `data/prompt_ufem.md` |
-| `evaluacion.py` | Mide el LLM contra `dataset_tipo_caso.csv` (73 doradas): cobertura, precisión/recall/F1 por clase, UFEM |
-| `batch.py` | `extraer_pendientes()`: cola de relevantes sin `tipo_caso` → extractor → persistencia |
+TF-IDF + LR sobre 73 noticias anotadas (`dataset_tipo_caso.csv`), con criterio pre-registrado de
+precisión ≥ 0,90 por clase. Resultado: precisión de `femicidio` **0,683** en fold externo con
+cobertura 49 %; F1 macro 0,813 sin abstención. **Resultado negativo**: la capa 2 no es viable con ML
+estadístico y este volumen de anotación (`docs/subclasificador-tipo-caso.md`). El código queda en
+`classifier/subclassifier.py` y `classifier/evaluacion_tipo_caso.py`, sin uso en producción.
 
-Settings: `LLM_MODEL` (default `openai/deepseek-v4-flash`), `LLM_BASE_URL`
-(`https://opencode.ai/zen/go/v1`), `OPENCODE_GO_API_KEY`, `LLM_UMBRAL_CONFIANZA`.
+### 7.4 Capa 2 — LLM (producción)
 
-Uso:
+| Aspecto | Valor | Fuente |
+|---|---|---|
+| Modelo | `openai/deepseek-v4-flash` vía OpenCode Go (`https://opencode.ai/zen/go/v1`), mismo proveedor que el chatbot | `config.py` |
+| Cliente | LiteLLM `completion`, `temperature=0.1`, `max_tokens=4096`, `timeout=LLM_TIMEOUT` (120 s), `num_retries=LLM_NUM_RETRIES` (2) | `llm/extractor.py` |
+| Headers | `x-opencode-session` aleatorio por request + `User-Agent: femiscraper/1.0` (exigidos por el proveedor desde 2026-09-07) | ídem |
+| Prompt | `data/prompt_ufem.md`, versionado en git (copiado a la imagen `serve`) | `llm/prompt.py`, `Dockerfile` |
+| Salida | JSON validado con `ResultadoExtraccion` (Pydantic): `tipo_caso`, `confianza`, `requiere_revision`, víctima, edad, agresor, vínculo, modalidad, lugar, departamento, municipio, denuncias previas, estado judicial, 4 flags interseccionales | `llm/schemas.py` |
+| Umbral de confianza | `LLM_UMBRAL_CONFIANZA` = 0,6: por debajo, `tipo_caso = NULL` y `requiere_revision = true` | `config.py`; `.env` de producción |
+| Set de evaluación | 73 noticias doradas (26 `femicidio`, 21 `tentativa`, 26 `contexto`, tras corregir 2 etiquetas) | `docs/capa2-llm.md` |
+| **Resultado vigente (prompt v5)** | **F1 macro 0,928**; precisión `femicidio` 0,962; recall `tentativa` 0,810; cobertura 100 %; 0 rechazos erróneos | `docs/capa2-llm.md` |
+| Resultado del punto de decisión (v2) | F1 macro 0,908 sobre 65 de las 73 (las 8 restantes eran un bug del prompt) | ídem |
 
-```bash
-uv run python -m femiscraper.main extraer --dry-run        # contar cola
-uv run python -m femiscraper.main extraer --limit 200      # corrida parcial
-uv run python -m femiscraper.main extraer --force          # sobrescribir manuales
-```
-
-La capa 2 distingue **tres** salidas, no dos (migración `0007`):
+**Tres salidas** (desde la migración `0007`):
 
 | Salida | `tipo_caso` | `requiere_revision` | Efecto |
 |---|---|---|---|
-| Clasificación | `femicidio` / `tentativa` / `contexto` | `false` | Queda `relevante` e indexada |
-| **Rechazo** | `no_aplica` | `false` | Falso positivo de la capa 1 → **degrada a `irrelevante` y se borra el embedding** (sale del índice RAG) |
-| **Duda** | `NULL` | `true` | `confianza < LLM_UMBRAL_CONFIANZA` → queda `relevante` y va a revisión manual |
+| Clasificación | `femicidio` / `tentativa` / `contexto` | `false` (o `true` si el modelo la marca dudosa) | Queda `relevante` e indexada |
+| Rechazo | `no_aplica` | `false` | Falso positivo de la capa 1: pasa a `irrelevante` y se borra el embedding |
+| Duda | `NULL` | `true` | Confianza < umbral: queda `relevante` e indexada, a revisión manual |
 
-La capa 2 funciona entonces como **segundo filtro** además de sub-clasificador
-(decisión de dirección, 2026-08-30): cuando detecta que una noticia no es del
-tema, corrige el error de la capa 1 en vez de dejarlo pasar. El `tipo_caso`
-`no_aplica` se conserva junto a `llm_model` y `score_tipo_caso` para que el
-rechazo sea auditable y reversible.
+Comportamiento en producción:
 
-> El borrado del embedding es necesario, no cosmético: `buscar_por_similitud`
-> define el índice como `embedding IS NOT NULL` y solo aplica el filtro de
-> `clasificacion` si se lo pasan explícitamente.
-
-Rechazo y duda eran indistinguibles antes de `0007`: ambos dejaban `tipo_caso`
-en NULL, y como la cola miraba solo `tipo_caso IS NULL`, las ya procesadas
-volvían a la cola en cada corrida. `cola_relevantes(solo_pendientes=True)` ahora
-exige además `llm_model IS NULL`.
-
-- Las 73 anotadas a mano **no** se sobrescriben sin `--force` (invariante `tipo_caso IS NOT NULL ⟹ relevante`).
-- Auditoría por fila: `llm_model` + `llm_fecha_extraccion` (migración `0006`).
-
----
-
-## Dataset Layer
-
-`DatasetSampler(repository, n=48, seed=42)`:
-
-- `sample` / `export_csv` → CSV UTF-8 BOM para etiquetado
-- Fuentes con `disponibles < n` = **INFO** (fuentes chicas), no WARNING
-- `n=48` justificado por piso ~40 ejemplos clase `tentativa` para BERT
+- La corrida completa del 2026-08-30 procesó 619 noticias en 2 h 49 min sin errores y rechazó como
+  `no_aplica` el **39,4 %** de lo que la capa 1 había marcado relevante (`docs/capa2-llm.md`).
+- Al 2026-10-12 hay 388 rechazos `no_aplica` y 52 notas con `requiere_revision` (7,3 % de las 716
+  relevantes; ver `openspec/changes/revisar-capa2`).
+- Las 73 etiquetas manuales tienen `llm_model IS NULL` y no se sobrescriben sin `--force`.
+- `extraer --reset-llm` devuelve a la cola todo lo que extrajo el LLM (filas con `llm_model` no
+  nulo), restituye las `no_aplica` a `relevante` y no toca las manuales. Los embeddings los
+  regenera la siguiente etapa `embed`.
+- Hoy las correcciones humanas se hacen con SQL directo en la base (por ejemplo, las notas 1647 y
+  1057 se pasaron a `no_aplica` el 2026-10-12 por ser hechos fuera de Jujuy) y no hay forma de
+  distinguirlas de una decisión del LLM: lo resuelve la propuesta `revisar-capa2`.
+- Los campos UFEM todavía no tienen evaluación de precisión/recall (pendiente en
+  `docs/capa2-llm.md`). Lo verificado: los nombres de víctima de notas `femicidio` aparecen
+  textualmente en la nota de origen (ídem, corrida del 2026-08-30).
 
 ---
 
-## Embeddings Layer (F4)
+## 8. Embeddings y retrieval
 
-### Embedder ABC
+### 8.1 Embeddings
 
-`name`, `dim`, `embed_documents`, `embed_query`.
+- `Embedder` (ABC): `name`, `dim`, `embed_documents`, `embed_query`.
+- Modelos registrados en `main.py` (`_EMBEDDER_FACTORIES`): `intfloat/multilingual-e5-base` (768,
+  prefijos `passage: ` / `query: `), `paraphrase-multilingual-mpnet-base-v2` (768),
+  `hiiamsid/sentence_similarity_spanish_es` (768), `voyage-3` (1024) y `text-embedding-3-small`
+  (1536). También acepta un directorio local con un modelo (`Path.is_dir()`).
+- **Producción:** `intfloat/multilingual-e5-base`, en CPU (`device="cpu"`). Todas las filas
+  embebidas tienen el mismo `embedding_model`.
+- **Texto embebido:** solo `contenido` (no el título); e5 trunca a 512 tokens (≈ 350 palabras,
+  ver `docs/eval_embedders.md`).
+- `EmbeddingPipeline` valida que `embedder.dim == EMBEDDING_DIM` (la columna es `vector(768)`): los
+  modelos de 1024 y 1536 dimensiones fallan con un error que pide una migración. Lotes de 32;
+  cada vector se persiste en un savepoint; si falla un lote se corta la corrida.
 
-| Clase | Backend | Modelos |
-|---|---|---|
-| `LocalEmbedder` | sentence-transformers | e5-base (768), mpnet-multilingual (768), … |
-| `VoyageEmbedder` | API | voyage-3 (1024) |
-| `OpenAIEmbedder` | API | text-embedding-3-small (1536) |
+### 8.2 Retrieval
 
-`LocalEmbedder` soporta `passage_prefix` / `query_prefix` (e5). APIs: retry
-`[1s, 4s, 16s]`.
+- `Retriever.retrieve(query, filtros)`: `embed_query` → `NoticiaRepository.buscar_por_similitud` →
+  `RetrievalResult` (`docs` con `rank` y `distancia`, `duracion_ms`, `embedder_model`).
+- Distancia coseno (`<=>` de pgvector) sobre `embedding IS NOT NULL`, orden ascendente, `LIMIT
+  top_k` (1–100 en el `Retriever`).
+- `RAGFilters`: `clasificacion` (validada contra `relevante`, `irrelevante`, `sin_clasificar`),
+  `fuente`, `fecha_desde`, `fecha_hasta`. Como solo las relevantes tienen embedding, el índice es,
+  en la práctica, el conjunto de relevantes.
 
-### EmbeddingPipeline
+### 8.3 Resultados de la evaluación (F4/F5, 2026-10-12)
 
-Valida `dim == EMBEDDING_DIM`, batches con savepoints, idempotente
-(`embedding IS NULL`). Extra `ml` requerido en host/imagen `serve`.
+Corpus congelado de 206 relevantes, 23 consultas validadas por la co-directora y completadas por
+pooling (`docs/eval_retrieval.md`):
 
----
+| Sistema | MRR | P@5 | R@5 | nDCG@5 |
+|---|---:|---:|---:|---:|
+| **multilingual-e5-base** (producción) | **0,558** | 0,296 | **0,422** | **0,474** |
+| BM25 | 0,551 | 0,278 | 0,366 | 0,417 |
+| Híbrido e5 + BM25 (RRF, k = 60) | 0,603 | 0,304 | 0,410 | 0,465 |
+| paraphrase-multilingual-mpnet | 0,411 | 0,209 | 0,201 | 0,275 |
+| spanish-similarity (BETO) | 0,362 | 0,148 | 0,251 | 0,268 |
 
-## RAG Layer (F5)
-
-`femiscraper/rag/`:
-
-- **`RAGFilters`**: `clasificacion`, `fuente`, `fecha_desde`/`hasta`; valida
-  contra `CLASIFICACIONES_VALIDAS`.
-- **`Retriever`**: `embed_query` → `repo.buscar_por_similitud` →
-  `RetrievalResult` (`docs`, `duracion_ms`, `embedder_model`). `top_k ∈ [1,100]`.
-- **`rag/eval/`**: set de evaluación YAML, baseline BM25, métricas (offline).
-
-CLI: `search "query" [--top-k] [--fuente] [--clasificacion] [--fecha-*] [--output json|text]`.
-
----
-
-## CLI Layer
-
-`python -m femiscraper.main <cmd>`:
-
-| Subcomando | Descripción |
-|---|---|
-| `scrape` | `--fuente <id>` o `--all` vía `ScraperRunner` |
-| `stats` | Totales / oldest / newest por fuente |
-| `sample` | DatasetSampler → CSV (`--n 48`, `--seed`, `--output`, `--fuente`) |
-| `embed` | Embeddings pendientes (`--model`, `--batch-size`, `--include-unclassified`, `--dry-run`) |
-| `search` | Retrieval semántico CLI |
-| `mcp-serve` | Uvicorn FastMCP (`--host`, `--port`, `--model`) |
-| `train` | Entrena clasificador TF-IDF+LR desde CSV |
-| `classify` | Clasifica `sin_clasificar` con joblib |
-| `extraer` | **Capa 2 LLM** — `tipo_caso` + UFEM sobre relevantes (`--dry-run`, `--limit`, `--force`, `--todas`) |
-| `ingest` | `scrape → classify → embed → extraer` (`--retries`, `--backoff-base`, …) |
-
-### `ingest` (`femiscraper/ingest.py`)
-
-- Stages en secuencia; reintentos con backoff; no reintenta `KeyboardInterrupt`/`SystemExit`.
-- `pg_try_advisory_lock` anti-solapamiento (exit 0 si skip por lock).
-- `format_resumen` estable para grep en logs de cron.
+- e5 supera con significancia a BETO (MRR y nDCG@5) y a mpnet (nDCG@5): se mantiene en producción
+  (`docs/eval_embedders.md`).
+- e5 y BM25 **empatan** (MRR +0,007, p = 0,95, bootstrap pareado).
+- El híbrido no mejora con significancia (MRR +0,045, p = 0,54): diferido en el ADR 0003.
+- Los modelos comerciales (`voyage-3`, `text-embedding-3-small`) se excluyeron de la evaluación
+  (`docs/eval_embedders.md` § "Excluidos del plan original").
 
 ---
 
-## Deployment
+## 9. Servidor MCP
 
-Monolito modular — ADR: [`docs/adr/0001-monolito-modular.md`](docs/adr/0001-monolito-modular.md).
+### 9.1 Servidor
 
-| Target Dockerfile | Deps | Subcomandos | Compose |
+- `femiscraper/mcp_server/server.py`: `FastMCP("femiscraper")` montado como app ASGI con transporte
+  **HTTP Streamable** en `MCP_PATH` (`/mcp`). `mcp-serve` lo levanta con uvicorn.
+- **Lifespan:** al arrancar construye el `Retriever` (carga e5 una sola vez) y la fábrica de
+  sesiones; mientras tanto `/health` responde `503 {"status":"starting"}`, después
+  `200 {"status":"ok"}`.
+- Bind por defecto `0.0.0.0:8001` (`MCP_HOST`, `MCP_PORT`). Puerto 8001 porque en el host conviven
+  servicios del chatbot en 8000.
+- **Sin autenticación ni rate limiting.** La protección es de red: en el host el puerto se publica
+  solo en `127.0.0.1`, y el chatbot llega por la red Docker `siempre_vivas_net`.
+- Errores: `ValueError` → `ToolError` con el mensaje; cualquier otra excepción → `ToolError("error
+  interno del servidor")` y log.
+- Path canónico sin barra final: `/mcp` (con `/mcp/` responde 307 según
+  `docs/mcp-chatbot-sv-conexion.md`).
+
+### 9.2 Tools
+
+Firmas tomadas de `server.py`; modelos de respuesta de `mcp_server/schemas.py`.
+
+Todas las tools que devuelven noticias usan `NoticiaSnippet`: `id`, `titulo`, `fuente`, `fecha`,
+`url`, `clasificacion` y `snippet` (primeros 500 caracteres del contenido).
+
+| Tool | Parámetros (tipo, default) | Backend | Respuesta |
 |---|---|---|---|
-| `batch` | core (sin torch) | scrape, classify, sample, stats | `app` (profile `app`) |
-| `serve` | core + extra `ml` + extra `llm` | embed, search, mcp-serve, **ingest (incl. `extraer` capa 2)** | `femiscraper-mcp`, `ingest-job` |
-| `scheduler` | `docker:cli` + tzdata | crond | `scheduler` (profile `cron`) |
+| `buscar_noticias` | `query: str` (obligatorio, no vacío); `top_k: int = 5`; `clasificacion: list[str] \| None`; `fuente: list[str] \| None`; `fecha_desde: date \| None`; `fecha_hasta: date \| None` | `Retriever` (similitud coseno) | `BusquedaResult`: `query`, `embedder_model`, `duracion_ms`, `n_resultados`, `docs` (snippets + `rank`, `distancia`) |
+| `consultar_caso` | `id: int` (id de **noticia**) | `obtener_por_id` | `NoticiaCompleta`: snippet + `contenido`, `departamento`, `score_clasificacion`, `victimas`, `agresores`, `lugares` |
+| `estadisticas` | `fecha_desde: date \| None`; `fecha_hasta: date \| None` | `agregados` | `EstadisticasOut`: `total`, `por_clasificacion`, `por_fuente`, `por_departamento` (cuenta notas de toda la tabla) |
+| `listar_por_filtros` | `fuente: str \| None`; `departamento: str \| None`; `fecha_desde`, `fecha_hasta: date \| None`; `clasificacion: list[str] \| None`; `limit: int = 50` | `listar_por_filtros` (orden `fecha DESC`) | `ListaResult`: `total` (= cantidad devuelta), `docs` |
+| `buscar_texto` | `termino: str` (obligatorio, no vacío); `limit: int = 20` | `buscar_texto` (`ILIKE` en título o contenido, sin orden explícito) | `ListaResult` |
+
+Lo que el MCP **no** expone hoy (verificado en código y con una llamada a `consultar_caso` en
+producción): `tipo_caso`, `requiere_revision`, `score_tipo_caso` ni los campos UFEM (`vinculo`,
+`modalidad`, `estado_judicial`, etc.). Las notas con `tipo_caso` se calculan y persisten, pero no
+llegan al chatbot. Lo propone `openspec/changes/exponer-tipo-caso-mcp`.
+
+Otras observaciones del código:
+
+- `buscar_noticias` no valida `top_k` contra el rango 1–100 (asigna `_top_k` directamente) y
+  modifica el `Retriever` compartido durante la llamada: con llamadas concurrentes, una puede usar
+  el `top_k` de otra.
+- `buscar_texto` y `listar_por_filtros` sin filtro de clasificación incluyen notas `irrelevante`.
+
+### 9.3 Consumidores
+
+| Cliente | Configuración |
+|---|---|
+| Chatbot Siempre Vivas (`chatbot-api-1`, producción) | `FEMISCRAPER_MCP_URL=http://femiscraper-mcp:8001/mcp` por la red `siempre_vivas_net` (verificado con `docker inspect`). Detalle: `docs/mcp-chatbot-sv-conexion.md` |
+| Claude Code | `.mcp.json` → `http://localhost:8001/mcp` |
+| OpenCode | `opencode.json` → `http://localhost:8001/mcp`. Transcript: `docs/demo-transcript-opencode.md` |
+| Otros | `docs/mcp-client-config.md` |
+
+---
+
+## 10. CLI
+
+`python -m femiscraper.main <subcomando>` (también `femiscraper <subcomando>` si el paquete está
+instalado). Flags verificados en `main.py`:
+
+| Subcomando | Flags | Qué hace |
+|---|---|---|
+| `scrape` | `--fuente ID` \| `--all` (uno obligatorio) | Scraping de un medio o de los 10 |
+| `stats` | — | Total, fecha más antigua y más reciente por fuente |
+| `sample` | `--n 48`, `--output dataset_labels.csv`, `--seed 42`, `--fuente` | Muestra estratificada para etiquetar |
+| `train` | `--csv dataset_labels.csv`, `--label-col etiqueta`, `--output models/classifier.joblib`, `--cv 5` | Entrena la capa 1 e imprime métricas de CV. **Nota:** `--cv` se parsea pero el trainer usa 5 folds fijos |
+| `classify` | `--model models/classifier.joblib`, `--batch-size 256`, `--dry-run` | Capa 1 sobre `sin_clasificar` |
+| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run` | Embeddings de relevantes pendientes |
+| `search` | `query`; `--top-k 5`; `--fuente` (repetible); `--clasificacion` (repetible); `--fecha-desde`, `--fecha-hasta` (`YYYY-MM-DD`); `--model`; `--output json\|text` (default `json`) | Retrieval desde la terminal |
+| `extraer` | `--model`, `--umbral`, `--limit`, `--dry-run`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
+| `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--batch-size 256`, `--classifier-model models/classifier.joblib` | Las 4 etapas en secuencia |
+| `mcp-serve` | `--host` (`MCP_HOST`), `--port` (`MCP_PORT`), `--model` (`EMBEDDING_MODEL`) | Servidor MCP |
+
+(El texto de ayuda de `ingest` todavía dice "scrape -> classify -> embed"; la etapa `extraer`
+también corre.)
+
+---
+
+## 11. Configuración
+
+`femiscraper/config.py` (`Settings`, pydantic-settings, lee `.env`, `extra="ignore"` porque el
+`.env` también lleva variables de Docker como `POSTGRES_PASSWORD`).
+
+| Variable | Tipo | Default en código | Descripción |
+|---|---|---|---|
+| `DB_URL` | str | — (obligatoria) | URL SQLAlchemy de Postgres |
+| `FECHA_LIMITE` | date | `2025-01-01` | Fecha mínima de publicación a scrapear |
+| `LOG_LEVEL` | str | `INFO` | Nivel de logging (`DEBUG` activa el echo SQL) |
+| `DELAY_ARTICULO` | float | `2.0` | Espera entre artículos (s) |
+| `DELAY_PAGINA` | float | `3.0` | Espera entre páginas (s) |
+| `EMBEDDING_MODEL` | str | `intfloat/multilingual-e5-base` | Modelo de embeddings |
+| `EMBEDDING_DIM` | int | `768` | Dimensión; debe coincidir con la columna `vector(768)` |
+| `MCP_HOST` | str | `0.0.0.0` | Bind del MCP |
+| `MCP_PORT` | int | `8001` | Puerto del MCP |
+| `MCP_PATH` | str | `/mcp` | Path HTTP Streamable |
+| `VOYAGE_API_KEY` | secreto | vacío | Solo para `voyage-3` (opcional) |
+| `OPENAI_API_KEY` | secreto | vacío | Solo para `text-embedding-3-small` (opcional) |
+| `LLM_MODEL` | str | `openai/deepseek-v4-flash` | Modelo de la capa 2 |
+| `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Endpoint OpenCode Go |
+| `OPENCODE_GO_API_KEY` | secreto | vacío | Credencial de la capa 2; sin ella `extraer` falla y el `ingest` la saltea |
+| `LLM_UMBRAL_CONFIANZA` | float | `0.6` | Piso de confianza; por debajo, duda |
+| `LLM_TIMEOUT` | float | `120.0` | Timeout por llamada (s) |
+| `LLM_NUM_RETRIES` | int | `2` | Reintentos de LiteLLM ante fallos del proveedor |
+
+Variable que no es de la app: `POSTGRES_PASSWORD`, que `docker-compose.yml` pasa al contenedor
+`postgres` y usa para armar el `DB_URL` de los contenedores (`@postgres:5432`).
+
+> [!warning] `.env.example` y el umbral
+> `.env.example` trae `LLM_UMBRAL_CONFIANZA=0.0`, valor con el que la abstención es inalcanzable
+> (`confianza < 0.0` nunca se cumple; ver comentario en `config.py`). Un `.env` copiado del ejemplo
+> anula el default 0,6. El `.env` de producción tiene 0,6 (verificado 2026-10-12).
+
+---
+
+## 12. Despliegue
+
+### 12.1 Imágenes
+
+Monolito modular con un `Dockerfile` multi-stage (ADR 0001):
+
+| Target | Base | Dependencias | Lo usan | Tamaño |
+|---|---|---|---|---|
+| `batch` | `python:3.13-slim` + uv + curl | core (`uv sync --frozen --no-dev`) | servicio `app` (profile `app`): `scrape`, `classify`, `sample`, `stats` | 723 MB (medido en dev, 2026-07-10, ADR 0001) |
+| `serve` | ídem | core + extras `ml` y `llm`; copia `models/` y `data/prompt_ufem.md` | `femiscraper-mcp`, `ingest-job` | 8,4 GB en dev (ADR 0001); en Mordor 5,45 GB (`ingest-job`) y 5,34 GB (`femiscraper-mcp`) |
+| `scheduler` | `docker:cli` + `tzdata` | — | `scheduler` (profile `cron`) | 184 MB en Mordor |
+
+La imagen `serve` es pesada porque `sentence-transformers` trae PyTorch con soporte CUDA aunque el
+código fuerza CPU (oportunidad documentada en el ADR 0001).
+
+### 12.2 Servicios de `docker-compose.yml`
+
+| Servicio | Imagen | Arranque | Puertos | Volúmenes | Redes |
+|---|---|---|---|---|---|
+| `postgres` | `pgvector/pgvector:pg16` | `restart: unless-stopped`; healthcheck `pg_isready` | `127.0.0.1:5432` | `postgres_data` | `default` |
+| `femiscraper-mcp` | target `serve` | `restart: unless-stopped`; espera a `postgres` healthy; healthcheck `curl /health` (`start_period` 30 s) | `127.0.0.1:8001` | `hf_cache` (caché de Hugging Face) | `default`, `siempre_vivas_net` (externa) |
+| `ingest-job` | target `serve` | profile `jobs`; efímero (`docker compose run --rm`) | — | `hf_cache` | `default` |
+| `scheduler` | target `scheduler` | profile `cron`; `restart: unless-stopped` | — | socket de Docker, proyecto en `${PWD}`, `scripts/crontab` (ro) | `default` |
+| `app` | target `batch` | profile `app` | — | código montado (hot reload) | `default` |
+
+En los contenedores, `DB_URL` se fija a `postgresql+psycopg://femiscraper:${POSTGRES_PASSWORD}@postgres:5432/femiscraper`:
+el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el propio contenedor
+(guard: `tests/test_compose_db_url.py`).
+
+### 12.3 Estado en Mordor (2026-10-12)
+
+| Contenedor | Estado | Imagen construida | Notas |
+|---|---|---|---|
+| `femiscraper-postgres-1` | Up, healthy | — | `127.0.0.1:5432` |
+| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-08-16 | Contenedor creado el 2026-08-30. Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
+| `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
+| `ingest-job` (efímero) | — | 2026-09-08 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
+
+> [!warning] La imagen del MCP está desactualizada respecto del schema
+> La imagen `femiscraper-femiscraper-mcp` es del 2026-08-16, anterior a las migraciones 0005–0008.
+> Su `models.py` declara `tipo_caso_enum` sin `no_aplica`. Verificado el 2026-10-12 con llamadas de
+> solo lectura al MCP: **`consultar_caso` sobre una noticia `no_aplica` y `listar_por_filtros` sin
+> filtro de clasificación fallan** con `'no_aplica' is not among the defined enum values`.
+> `buscar_noticias`, `estadisticas`, `buscar_texto("femicidio")` y `listar_por_filtros` con
+> `clasificacion=["relevante"]` responden bien. Se corrige reconstruyendo y recreando
+> `femiscraper-mcp` (`docker compose build femiscraper-mcp && docker compose up -d
+> femiscraper-mcp`), con una prueba de humo del chatbot después.
+
+Disco del servidor: 80 % usado (`df -h /`, 2026-10-12). Mordor aloja otros servicios; el
+postmortem de la capa 2 recomienda mantenerlo bajo 85 % antes de cualquier rebuild.
+
+---
+
+## 13. Operación
+
+### 13.1 Chequeo de salud
 
 ```bash
-docker compose up -d postgres              # siempre
-docker compose up -d femiscraper-mcp       # MCP :8001
-docker compose --profile cron up -d scheduler
-docker compose run --rm ingest-job         # una ingesta
+# 1. Contenedores arriba y sanos
+docker ps --format '{{.Names}}\t{{.Status}}' | grep femiscraper
+
+# 2. MCP listo
+curl -sf http://127.0.0.1:8001/health        # {"status":"ok"}
+
+# 3. Las dos últimas ingestas (06:00 y 13:00) terminaron bien
+docker logs --tail 20000 femiscraper-scheduler-1 2>&1 \
+  | grep -E 'INGEST RESUMEN|^\S*\s+(scrape|classify|embed|extraer|TOTAL):' | tail -12
+#    "extraer: ok 0 total ... N errores_llm" con N > 0 indica la capa 2 caída
+
+# 4. El corpus se mueve (debe dar hoy o ayer)
+docker exec femiscraper-postgres-1 psql -U femiscraper -d femiscraper -Atc \
+  "select max(fecha_scraping)::date from noticias"
+
+# 5. La cola de la capa 2 no crece (debe ser 0 o pocas)
+docker exec femiscraper-postgres-1 psql -U femiscraper -d femiscraper -Atc \
+  "select count(*) from noticias where clasificacion='relevante' and tipo_caso is null and llm_model is null"
+
+# 6. Disco
+df -h /
 ```
 
-> Las credenciales de Postgres (`POSTGRES_PASSWORD`, `DB_URL`) se leen de `.env`
-> (el servicio `postgres` usa `env_file: .env` y `POSTGRES_PASSWORD:
-> ${POSTGRES_PASSWORD}`). Los puertos de `postgres` y `femiscraper-mcp` están
-> bindeados a `127.0.0.1`. Requisito: tener `.env` configurado (`cp
-> .env.example .env`) antes del primer `docker compose up`.
+> [!note] `docker logs --since` en Mordor
+> El 2026-10-12, `docker logs --since <duración>` devolvió **cero líneas** para los contenedores de
+> femiscraper aunque había logs recientes (Docker 29.7.2, driver `json-file`); `--tail N` sí los
+> devuelve. Los comandos de los postmortems que usan `--since` pueden dar un falso "sin
+> novedad". Causa no investigada.
 
-### Scheduler → ingest-job
+### 13.2 Incidentes y postmortems
 
-```mermaid
-flowchart LR
-    SCH[scheduler<br/>TZ=America/Argentina/Jujuy<br/>BusyBox crond]
-    CRON[/scripts/crontab<br/>06:00 · 13:00 hora de Jujuy/]
-    IJ["docker compose run --rm<br/>ingest-job"]
-    PIP["ingest:<br/>scrape → classify → embed → extraer"]
-    SCH --> CRON --> IJ --> PIP
-```
-
-BusyBox crond, tres restricciones que ya costaron una falla en produccion:
-
-1. **El crontab tiene que ser de root.** crond descarta **en silencio** los
-   archivos de `/etc/crontabs/` cuyo dueno no sea el usuario que los nombra. Un
-   bind-mount trae el uid del host, asi que el compose lo monta en
-   `/etc/crontab.src` y lo copia con `chown root:root` antes de `exec crond`.
-   Editar `scripts/crontab` requiere `docker compose restart scheduler`.
-2. **crond corre con `-d` (stderr), nunca `-l` (syslog).** No hay syslog en el
-   contenedor: con `-l` los logs se pierden y el fallo se vuelve invisible.
-3. Path absoluto en `scripts/crontab` (no soporta `VAR=` ni hereda `working_dir`
-   de forma confiable) y `tzdata` obligatorio para que `TZ=` funcione en Alpine.
-
-La ingesta automatica estuvo caida del 2026-08-08 al 2026-09-06 por (1), oculta
-por (2). Analisis completo en [postmortem](docs/postmortem-scheduler-crond.md);
-guard de regresion en `tests/test_scheduler_config.py`.
-
----
-
-## Configuration
-
-`femiscraper/config.py` (`.env`):
-
-| Variable | Tipo | Default | Descripción |
+| Período | Incidente | Causa raíz | Documento |
 |---|---|---|---|
-| `DB_URL` | str | — | PostgreSQL (requerida) |
-| `FECHA_LIMITE` | date | `2025-01-01` | Corte scraping |
-| `LOG_LEVEL` | str | `INFO` | Logging |
-| `DELAY_ARTICULO` | float | `2.0` | Delay entre artículos |
-| `DELAY_PAGINA` | float | `3.0` | Delay entre páginas |
-| `EMBEDDING_MODEL` | str | `intfloat/multilingual-e5-base` | Modelo default |
-| `EMBEDDING_DIM` | int | `768` | Dim vector (alineada a migración) |
-| `MCP_HOST` | str | `0.0.0.0` | Bind MCP |
-| `MCP_PORT` | int | **8001** | Puerto MCP |
-| `MCP_PATH` | str | `/mcp` | Path streamable HTTP |
-| `VOYAGE_API_KEY` | SecretStr | None | Embeddings Voyage (opc.) |
-| `OPENAI_API_KEY` | SecretStr | None | Embeddings OpenAI (opc.) |
-| `LLM_MODEL` | str | `openai/deepseek-v4-flash` | Capa 2 — modelo LLM (`extraer`) |
-| `LLM_BASE_URL` | str | `https://opencode.ai/zen/go/v1` | Capa 2 — proveedor OpenCode Go |
-| `OPENCODE_GO_API_KEY` | SecretStr | None | Capa 2 — key LLM (gitignored) |
-| `LLM_UMBRAL_CONFIANZA` | float | `0.6` | Capa 2 — piso de confianza para asignar `tipo_caso`; por debajo va a revisión manual |
-| `LLM_TIMEOUT` | float | `120.0` | Capa 2 — corte por llamada al LLM (segundos) |
-| `LLM_NUM_RETRIES` | int | `2` | Capa 2 — reintentos ante fallo transitorio del proveedor |
+| 2026-08-08 → 2026-09-06 | La ingesta programada no corrió en 29 días | BusyBox `crond` descarta en silencio un crontab que no es de root; con `-l` (syslog) el fallo era invisible. En la misma auditoría: imágenes anteriores a la capa 2, contenedores apuntando a `localhost`, imagen sin el prompt | `docs/postmortem-scheduler-crond.md` |
+| 2026-09-07 → 2026-09-08 | Capa 2 caída ~36 h con `TOTAL: ok` | OpenCode Go empezó a exigir `x-opencode-session`; la falta de `tenacity` en la imagen ocultaba el error real; el stage no fallaba ante 100 % de errores | `docs/postmortem-capa2-opencode-go.md` |
+| 2026-09-08 | Postgres en bucle de reinicio | Disco al 100 % por rebuilds de la imagen `serve`; se liberaron 20 GB sin pérdida de datos | ídem, § 4 |
+| detectado 2026-10-12 | Dos tools del MCP fallan sobre notas `no_aplica` | Imagen del MCP anterior a la migración `0007` (§ 12.3) | sin postmortem (abierto) |
 
-> `POSTGRES_PASSWORD` no es un setting de `config.py`: es la variable que
-> `docker-compose.yml` pasa al contenedor `postgres` (leída desde `.env`). El
-> `DB_URL` para el host usa la misma contraseña (`…://femiscraper:<pass>@localhost:5432/…`).
+Patrón común de los postmortems: **el camino automatizado tenía una condición que el manual no
+ejercitaba, y la falla se reportaba como éxito o como silencio.** Cada caso dejó un test de
+regresión (`tests/test_scheduler_config.py`, `tests/test_compose_db_url.py`,
+`tests/test_dockerfile_assets.py`, `tests/llm/test_opencode_go_contract.py`).
+
+### 13.3 Reglas operativas
+
+- Después de tocar el CLI, las migraciones, las dependencias o el prompt: **rebuild de las imágenes
+  `serve`** (`docker compose build ingest-job femiscraper-mcp`). Correr el comando en el host no
+  actualiza el camino automatizado.
+- **No correr `pytest` en el servidor:** `tests/conftest.py` usa el `DB_URL` del `.env`, que en
+  Mordor es producción (`tests/test_no_deja_basura.py` documenta un caso).
+- Backups: `scripts/backup_db.sh [dir]` (`pg_dump` formato custom) y `scripts/restore_db.sh
+  <archivo>` (`pg_restore --clean`).
 
 ---
 
-## Design Decisions
+## 14. Evaluación
+
+| Qué se evalúa | Método | Resultado | Documento | Reproducir |
+|---|---|---|---|---|
+| Capa 1 (ternaria original) | CV estratificada 5 folds, 398 notas | F1 macro 0,653 (no cumple 0,80) | `docs/clasificador-resultados-f3b.md` | — |
+| Capa 1 (binaria) | CV anidada 5×5, barrido de umbral 0,20–0,70 | F1(`relevante`) 0,806 ± 0,103; AUC-PR 0,886 | `docs/calibracion-umbral.md` | `scripts/calibrar_umbral.py` |
+| Capa 2 ML | CV anidada, piso de precisión 0,90 | Negativo: precisión `femicidio` 0,683 | `docs/subclasificador-tipo-caso.md` | módulos `classifier/` |
+| Capa 2 LLM | 73 doradas | F1 macro 0,928 (v5) | `docs/capa2-llm.md` | `scripts/evaluar_capa2.py` |
+| Embeddings (F4) | 3 modelos abiertos, 23 consultas, bootstrap pareado | e5 MRR 0,558, mejor de los tres | `docs/eval_embedders.md` | `scripts/evaluar_retrieval.py` |
+| Retrieval (F5) | Cranfield + pooling, vs BM25 e híbrido RRF | e5 ≈ BM25; híbrido 0,603 sin significancia | `docs/eval_retrieval.md` (+ JSON crudo) | `scripts/evaluar_retrieval.py` |
+| Generación (chatbot) | 13 preguntas fijas contra el chatbot en producción | Sin documento de resultados en el repo; hallazgos citados en `openspec/changes/exponer-tipo-caso-mcp/proposal.md` | — | `scripts/evaluar_generacion_chatbot.py` |
+
+El notebook `notebooks/evaluacion_retrieval.ipynb` quedó reemplazado por
+`scripts/evaluar_retrieval.py` (aviso en su primera celda: comparaba las consultas de cada modelo
+contra los vectores de e5 guardados en la base).
+
+---
+
+## 15. Decisiones
+
+### 15.1 ADRs
+
+| ADR | Estado | Decisión |
+|---|---|---|
+| [0001](docs/adr/0001-monolito-modular.md) | Aceptada (2026-07-10) | Monolito modular con imágenes `batch` y `serve`; scheduler `crond` dentro del compose (frente a Ofelia y cron del host); criterios medibles para extraer microservicios |
+| [0002](docs/adr/0002-capa1-modelos-de-decision.md) | Diferida (2026-10-12) | Jev (TypeSafe) y Laya como alternativa a TF-IDF + LR en la capa 1: no se adoptan durante el cierre del TF; caminos de menor a mayor riesgo para retomarlo |
+| [0003](docs/adr/0003-busqueda-hibrida.md) | Diferida (2026-10-12) | Búsqueda híbrida e5 + BM25 (RRF): sin mejora significativa; se re-evalúa después del scraping histórico |
+
+### 15.2 Decisiones de diseño
 
 | Decisión | Motivo |
 |---|---|
-| Generators en `scrape()` | Memoria acotada en scrapers largos |
-| Constructor injection | Tests con `delay=0`, `fecha_limite` inyectable |
-| Repository pattern | Toda fase accede a DB solo vía `NoticiaRepository` |
-| `guardar()` → tuple | Caller decide manejo de duplicados |
-| PostgreSQL siempre | Dev/prod parity; JSONB, ENUMs, GIN, pgvector |
-| Alembic desde el inicio | Schema evolucionable |
-| Dedup por URL exacta | Múltiples artículos del mismo hecho se conservan |
-| Nombres de víctimas expuestos | Contra-datos (D'Ignazio / Gómez 2023) |
-| Sección policiales unificada | Criterio validado con co-directora |
-| `ScraperRunner` threads | 10 scrapers I/O-bound sin asyncio |
-| `DatasetSampler` n=48 | Piso clase minoritaria `tentativa` |
-| Fuentes chicas = INFO | Comportamiento esperado |
-| pgvector (no Chroma) | Un solo proceso de datos |
-| HNSW en migración `0003` | Construir índice tras primer batch de embeds |
-| Pipeline embed idempotente | `WHERE embedding IS NULL` |
-| Clasificador sklearn liviano | Batch sin torch; torch solo en extra `ml` |
-| MCP en :8001 | Evita choque con chatbot-api en :8000 |
-| Monolito multi-stage Docker | Un lockfile; imágenes batch vs serve según peso ML |
-| Advisory lock en ingest | Cron sin solapamiento de corridas |
-| Capa 2 vía LLM (no ML estadístico) | 73 ejemplos insuficientes para entrenar 3 clases (0.683 < 0.90); DeepSeek V4 Flash trae el conocimiento del dominio y evalúa contra las doradas (F1 0.908) |
-| Capa 2 como enriquecimiento, no compuerta | El RAG indexa por `clasificacion='relevante'`; `tipo_caso`/UFEM no gatean el acceso |
-| `extraer` como stage final del ingest | La ingesta diaria sub-clasifica/enriquece lo nuevo sin intervención; degrada graceful sin key |
-| `extra='ignore'` en Settings | El `.env` mezcla vars de docker (`POSTGRES_PASSWORD`) que la app no declara |
-| Reverso de la capa 2 | `score_tipo_caso IS NOT NULL` identifica lo automático; borrable sin tocar las 73 manuales |
+| `scrape()` como generador | Memoria acotada en scrapers largos |
+| Inyección por constructor en scrapers | Tests con `delay=0` y `fecha_limite` controlada |
+| Repository como único acceso a `noticias` | Todas las fases comparten un contrato; corte natural si se separan servicios (ADR 0001) |
+| `guardar()` devuelve `(GuardarResult, Noticia \| None)` | El llamador decide qué hacer con duplicados |
+| PostgreSQL siempre (sin SQLite) | Paridad dev/prod; JSONB, enums, GIN, pgvector |
+| pgvector y no una base vectorial aparte | Un solo almacén de datos |
+| HNSW en migración propia (`0003`) | Construir el índice después del primer lote de embeddings |
+| Deduplicación por URL exacta | Varias notas del mismo hecho se conservan (cobertura mediática) |
+| Nombres de víctimas expuestos | Principio de contra-datos (D'Ignazio y Klein; Gómez, 2023) |
+| Sección policiales para todos los medios | Criterio unificado, validado con la co-directora |
+| Clasificación en dos capas | El ternario no alcanzaba el criterio por falta de positivos (0,653) |
+| Umbral 0,45 en capa 1 | Prioriza recall; la capa 2 filtra después |
+| Capa 2 con LLM y no con ML | 73 ejemplos no alcanzan para 3 clases (0,683 < 0,90) |
+| Capa 2 como segundo filtro (`no_aplica`) | Corrige falsos positivos de la capa 1 en vez de indexarlos |
+| Rechazo y duda separados | Antes eran indistinguibles y las procesadas volvían a la cola |
+| UFEM solo en `femicidio`/`tentativa` | El LLM inventaba datos en notas que no eran casos (`0008`) |
+| `extraer` al final del `ingest` y degradable | El enriquecimiento no debe frenar la ingesta ni el RAG |
+| Mismo LLM y proveedor que el chatbot | Una sola dependencia de proveedor (ADR-001 del vault) |
+| Advisory lock en `ingest` | Corridas de cron sin solapamiento |
+| MCP en 8001 | Convive con servicios del chatbot en 8000 |
+| Generación fuera de femiscraper | El MCP devuelve datos estructurados; el chatbot redacta (`docs/superpowers/specs/2026-05-25-f5-retrieval-eval-design.md`) |
+
+### 15.3 Criterios de alcance de la co-directora
+
+Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) y en
+`data/rag_eval_set.yaml` / `docs/eval_retrieval.md`:
+
+- **Hechos ocurridos fuera de Jujuy se excluyen** (cuenta el lugar del hecho, no el del juicio). Se
+  aplicó al set de evaluación y, a mano, a dos notas del corpus. **No está implementado en la
+  clasificación automática:** el prompt de la capa 2 pide registrar la localidad pero no rechaza por
+  provincia.
+- **La violencia obstétrica entra en el alcance.** Decisión registrada en el vault; no aparece en el
+  prompt ni en el protocolo de etiquetado del repo (a verificar si hace falta reflejarla).
+- **El informe no publica conteos de femicidios** (notas ≠ casos).
+- Cobertura judicial de un femicidio confirmado = `femicidio` (decisión del 2026-08-30,
+  `docs/capa2-llm.md`).
 
 ---
 
-## External Dependencies
+## 16. Limitaciones y trabajo futuro
 
-| Sistema | Propósito | Auth |
+**Limitaciones conocidas**
+
+1. **Notas, no casos.** No hay resolución de entidades: el sistema no puede contar casos
+   (`add-caso-entity`). `consultar_caso` recibe un id de noticia.
+2. **La capa 2 no llega al chatbot** (§ 9.2) y dos tools fallan sobre `no_aplica` hasta que se
+   reconstruya la imagen del MCP (§ 12.3).
+3. **Falsos negativos de la capa 1 no medidos:** lo descartado no se revisa (ADR 0002, camino A).
+4. **Correcciones humanas sin trazabilidad:** se hacen por SQL y una re-corrida de la capa 2 podría
+   pisarlas (`revisar-capa2`).
+5. **Evaluación de retrieval con poco poder estadístico:** 23 consultas y una colección de 206
+   notas (`docs/eval_retrieval.md` § 9).
+6. **Campos UFEM sin evaluación de precisión/recall** (`docs/capa2-llm.md`).
+7. **Cobertura temporal despareja entre medios** y subregistro mediático (consultas sin respuesta
+   sobre mujeres indígenas y migrantes, `docs/eval_retrieval.md` § 8).
+8. **Set de entrenamiento de la capa 1 fuera del repositorio** (§ 7.2).
+9. **MCP sin autenticación**; depende de que el puerto no se exponga.
+10. **Dependencia de un proveedor LLM externo** que ya cambió su contrato una vez sin aviso.
+11. **Imagen `serve` de más de 5 GB** por PyTorch con CUDA.
+
+**Changes OpenSpec activos** (`openspec/changes/`)
+
+| Change | Estado | Contenido |
 |---|---|---|
-| 10 medios digitales de Jujuy | Scraping | Pública |
-| PostgreSQL 16 + pgvector | Persistencia + ANN | `DB_URL` |
-| Hugging Face (e5-base) | Pesos embedder local | Ninguna (cache `hf_cache`) |
-| VoyageAI / OpenAI | Embeddings remotos (opc.) | API keys |
-| OpenCode Go (DeepSeek V4 Flash) | Capa 2 — `tipo_caso` + UFEM | `OPENCODE_GO_API_KEY` (extra `llm`) |
-| Clientes MCP (OpenCode, Claude, chatbot-sv) | Consumo de tools | Sin auth en server |
+| `exponer-tipo-caso-mcp` | Propuesta (solo `proposal.md`) | `tipo_caso` y `requiere_revision` en los snippets; filtro por `tipo_caso` |
+| `revisar-capa2` | Propuesta (solo `proposal.md`) | Migración `0009` (`tipo_caso_origen`, auditoría), API HTTP de revisión con token, CLI `revisar-capa2` |
+| `add-caso-entity` | Propuesta con diseño y tareas (0/63) | Víctimas en plural, normalización de nombres, `caso_id`, `consultar_caso` por caso |
+| `add-rag-retrieval` | 85/88 tareas | Retrieval y evaluación (F5) |
+| `add-tipo-caso-llm` | 23/39 tareas | Capa 2 vía LLM (implementada en producción; tareas restantes abiertas) |
+| `add-tipo-caso-classifier` | 35/55 tareas | Sub-clasificador ML (detenido por el resultado negativo) |
+
+Los changes completados están en `openspec/changes/archive/` (25 changes).
 
 ---
 
-## Related docs
+## 17. Dependencias externas
 
-| Doc | Contenido |
-|---|---|
-| `docs/mcp-client-config.md` | Snippets OpenCode / Claude Desktop / Claude Code |
-| `docs/mcp-chatbot-sv-conexion.md` | Red Docker, env, handshake, checklist chatbot |
-| `docs/capa2-llm.md` | Evaluación de la capa 2 LLM (punto de decisión, métricas) |
-| `docs/subclasificador-tipo-caso.md` | Resultado negativo del sub-clasificador ML (capa 2 previa) |
-| `docs/adr/0001-monolito-modular.md` | Decisión de empaquetado |
-| `openspec/specs/` | Contratos EARS por capability |
-| `AGENTS.md` / `CLAUDE.md` / `README.md` | Guías de desarrollo, convenciones y setup diario |
+| Sistema | Uso | Autenticación |
+|---|---|---|
+| 10 medios digitales de Jujuy | Fuente de las noticias | Pública |
+| PostgreSQL 16 + pgvector | Persistencia e índice vectorial | `DB_URL` |
+| Hugging Face Hub | Descarga de los pesos de e5 (caché en volumen `hf_cache`) | Ninguna |
+| OpenCode Go (DeepSeek V4 Flash) | Capa 2 | `OPENCODE_GO_API_KEY` |
+| VoyageAI / OpenAI | Embeddings alternativos (no usados en producción) | API keys opcionales |
+| Chatbot Siempre Vivas | Consumidor del MCP y generador de respuestas | Sin autenticación en el MCP |
+
+---
+
+## 18. Documentos relacionados
+
+Índice completo de `docs/`: [`docs/README.md`](docs/README.md). Guía de instalación y uso:
+[`README.md`](README.md). Convenciones para agentes y desarrollo: [`AGENTS.md`](AGENTS.md) /
+[`CLAUDE.md`](CLAUDE.md). Specs vigentes: `openspec/specs/`.

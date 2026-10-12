@@ -6,7 +6,7 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 - Alumno: Jorge Justino Riera (LU 5575)
 - Director: Dr. José Federico Medrano
 - Co-directora: Dra. Carina Elizabeth Gomez
-- Período: abril–julio 2026
+- Inicio: abril de 2026
 - Basado en la tesis doctoral Gómez (2023) — metodología de contra-datos
 
 ## Specs del proyecto (leer antes de cualquier tarea)
@@ -15,6 +15,10 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 - `openspec/specs/storage.md` — modelo Noticia, Repository, Alembic
 - `openspec/specs/cli/spec.md` — subcomandos scrape, stats, sample
 - `openspec/specs/dataset-sampling/spec.md` — DatasetSampler, FuenteStats, SampleResult
+- Otras specs vigentes: `openspec/specs/{deployment,embedding-pipeline,embeddings,ingest,pipeline,scraper-runner,source-validation}/spec.md`
+- El spec del servidor MCP no está sincronizado a `openspec/specs/`: vive en
+  `openspec/changes/archive/2026-07-26-add-mcp-server/specs/mcp-server/`
+- `ARCHITECTURE.md` — estado real del sistema y del despliegue (verificado 2026-10-12)
 - `openspec/references/crashscraper-patterns.md` — patrones HTML documentados
 
 ## Stack
@@ -86,6 +90,7 @@ uv run python -m femiscraper.main sample --output dataset_labels.csv
 uv run python -m femiscraper.main stats
 
 # Tests:
+# OJO: conftest usa el DB_URL del .env. Nunca correr pytest en el server (es producción).
 uv run pytest                    # suite completa
 uv run pytest tests/storage/ -v  # solo storage
 uv run pytest tests/dataset/ -v  # solo dataset
@@ -108,8 +113,8 @@ uv run alembic check
 
 El sub-clasificador ML de `tipo_caso` dio **resultado negativo** (ver
 `docs/subclasificador-tipo-caso.md`). La capa 2 usa **DeepSeek V4 Flash vía
-OpenCode Go** (mismo modelo del sv-chatbot, ADR-001 del vault; F1 macro 0.908
-contra las 73 doradas — `docs/capa2-llm.md`). Requiere el extra `[llm]` y la key
+OpenCode Go** (mismo modelo del sv-chatbot, ADR-001 del vault; F1 macro 0.928
+con el prompt v5 contra las 73 doradas — `docs/capa2-llm.md`). Requiere el extra `[llm]` y la key
 en `.env`:
 
 ```bash
@@ -128,15 +133,25 @@ uv run python -m femiscraper.main extraer --limit 200
 uv run python -m femiscraper.main extraer
 uv run python -m femiscraper.main extraer --force
 
+# Devolver a la cola todo lo extraído por el LLM (no toca las 73 manuales):
+uv run python -m femiscraper.main extraer --reset-llm --dry-run
+uv run python -m femiscraper.main extraer --reset-llm
+
 # Re-evaluar contra las 73 doradas (tras editar data/prompt_ufem.md):
-uv run python /tmp/eval_llm_capa2.py /tmp/pred.json
+uv run python scripts/evaluar_capa2.py --json /tmp/eval_capa2.json
 ```
 
 - La key NO se commitea (`.env` gitignored + `SecretStr`).
 - El prompt es versionado: `data/prompt_ufem.md` — cualquier cambio requiere
   re-evaluar contra las 73 (`docs/capa2-llm.md`). El prompt incluye la advertencia
   de que los delitos sexuales por sí solos **no** son `femicidio`/`tentativa`.
-- Reversión: `DELETE WHERE score_tipo_caso IS NOT NULL` borra lo automático.
+- Reversión: `extraer --reset-llm` (filas con `llm_model IS NOT NULL`; las `no_aplica`
+  vuelven a `relevante` y la próxima etapa `embed` las re-indexa). Las etiquetas
+  manuales se reconocen por `llm_model IS NULL`.
+- Umbral: `LLM_UMBRAL_CONFIANZA=0.6` (default del código y valor de producción).
+  `.env.example` trae `0.0`, que desactiva la abstención: corregirlo al copiarlo.
+- Después de cambiar el prompt, el CLI, las migraciones o las dependencias:
+  `docker compose build ingest-job femiscraper-mcp` y recrear `femiscraper-mcp`.
 
 ### Migraciones de schema
 
@@ -170,3 +185,11 @@ docker compose run --rm app python -m femiscraper.main --help
 ## Workflow OpenSpec
 
 Cada feature: `/openspec-propose "<feature>"` → revisar → `/openspec-apply-change` → `/openspec-archive-change`.
+
+## Documentación relacionada
+
+- `README.md` — qué es, instalación, CLI, variables de entorno, tests y cómo reproducir las evaluaciones
+- `ARCHITECTURE.md` — arquitectura, modelo de datos, capas de clasificación, MCP, despliegue y operación
+- `docs/README.md` — índice de `docs/` (resultados, ADRs 0001–0003, postmortems, protocolos)
+- `docs/capa2-llm.md` — evaluación de la capa 2 contra las 73 doradas
+- `docs/subclasificador-tipo-caso.md` — por qué el ML estadístico fue descartado
