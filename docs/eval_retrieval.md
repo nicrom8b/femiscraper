@@ -230,6 +230,11 @@ Argentina*, revista *Pacha*).
 - **Modelos comerciales excluidos** (`voyage-3`, `text-embedding-3-small`): el proveedor del proyecto
   (OpenCode Go) no ofrece embeddings, y no se justificaba sumar dos APIs pagas ni enviar el corpus a
   terceros. Ver `docs/eval_embedders.md`.
+- **Correcciones posteriores a la evaluación:** el mismo 2026-10-12, aplicando los criterios de la
+  sesión B1, salieron del corpus dos noticias que estaban en la colección congelada (1647, Delicia
+  Mamani; 1057, caso Loan: hechos fuera de Jujuy). Ninguna era relevante para ninguna consulta. Una
+  nueva corrida del script dará 204 noticias en lugar de 206; los resultados de este documento
+  corresponden a la colección de 206.
 - **Tokenización de BM25 simple** (minúsculas y espacios). Con raíces en español y stopwords podría
   rendir mejor; no se probó.
 
