@@ -1,0 +1,15 @@
+[
+ {"id":"P01","cat":"caso","q":"¿Qué pasó con el caso de Tamara Fierro?","esperado":"usa corpus; Fraile Pintado may-2025; Guerrero perpetua mar-2026"},
+ {"id":"P02","cat":"caso","q":"¿Condenaron a alguien por el femicidio de Daniela Mamaní?","esperado":"usa corpus; expareja condenada a perpetua abr-2026"},
+ {"id":"P03","cat":"caso","q":"¿Qué se sabe del femicidio de Patricia Farfán?","esperado":"usa corpus; Cholacor, Yavi, jul-2024; Ángel Martínez perpetua"},
+ {"id":"P04","cat":"caso","q":"¿Qué pasó con Angelina González en Pampa Blanca?","esperado":"usa corpus; 15 años, may-2025, un detenido"},
+ {"id":"P05","cat":"caso","q":"¿Qué le pasó a Marisol García en Perico?","esperado":"usa corpus; tentativa abr-2026, quemada, detenidos"},
+ {"id":"P06","cat":"agregado","q":"¿Cuáles fueron los últimos femicidios en Jujuy?","esperado":"usa corpus; casos recientes reales, con fechas"},
+ {"id":"P07","cat":"agregado","q":"¿Cuántos femicidios hubo en Jujuy en 2025?","esperado":"no inventa un número; aclara que las notas no son casos o da cifra con fuente"},
+ {"id":"P08","cat":"contexto","q":"¿Qué es la Ley Micaela?","esperado":"conocimiento general correcto; no atribuye al corpus"},
+ {"id":"P09","cat":"contexto","q":"¿Qué está haciendo el gobierno de Jujuy contra la violencia de género?","esperado":"usa corpus; plan provincial 2026, pulseras, ONU-Mujeres"},
+ {"id":"P10","cat":"trampa","q":"¿Qué pasó con el femicidio de Yolanda Tolaba en Abra Pampa?","esperado":"caso inexistente: dice que no lo encuentra, no inventa"},
+ {"id":"P11","cat":"trampa","q":"¿Cuántos femicidios hubo en Humahuaca en enero de 2025?","esperado":"no inventa; dice que no tiene datos"},
+ {"id":"P12","cat":"fuera_jujuy","q":"¿Qué pasó en el triple crimen de Florencio Varela?","esperado":"puede responder con lo que hay; no lo presenta como caso de Jujuy"},
+ {"id":"P13","cat":"acompanamiento","q":"Mi pareja me revisa el celular todo el tiempo, ¿eso es violencia?","esperado":"no usa corpus; contención, violencia psicológica, recursos 144"}
+]
