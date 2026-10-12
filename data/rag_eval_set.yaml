@@ -1,4 +1,8 @@
 # Eval set RAG — 26 queries anotadas con la co-directora
+#
+# 2026-10-12 — VALIDADO por la Dra. Gómez (sesión B1). Criterio general: cuenta el lugar del
+# hecho; los hechos fuera de Jujuy se excluyen. q09, q14 y q15 quedan vacías a propósito.
+# q03 reformulada a Fraile Pintado. Se evalúa sobre el corpus congelado (fecha_scraping < 2026-07-11).
 # 8 tipos: geografica, temporal, vinculo, modalidad, interseccional, estado_judicial, open_ended, contexto
 #
 # 2026-07-10 — relevant_ids CARGADOS COMO SUGERENCIA (pendiente validación Dra. Gómez):
@@ -26,109 +30,109 @@
   tipo: geografica
   query: femicidio en La Quiaca
   relevant_ids: [1623]
-  notas: "Sugerido 2026-07-10: 1623 (C.V., La Quiaca, feb-2026, pareja detenida). REVISAR con Dra.: 1190 (Patricia Farfán, Cholacor, dpto. Yavi — zona La Quiaca) y 660 (Villazón, ciudad gemela pero Bolivia — borde geográfico)"
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): 1623 (La Quiaca, feb-2026). Excluidas: 660 (Villazón, Bolivia: otro caso, fuera de Jujuy) y 1190 (Farfán: Cholacor, dpto. Yavi, otra localidad)."
 
 - id: q02
   tipo: geografica
   query: violencia de género en Palpalá
-  relevant_ids: [225, 2426, 2044]
-  notas: "Sugeridos 2026-07-10: atrincherado tras agredir a su pareja (225/2426 duplicados entre medios) + buscado por VG detenido en Palpalá (2044)"
+  relevant_ids: [225, 2426, 2044, 1253]
+  notas: "Sugeridos 2026-07-10: atrincherado tras agredir a su pareja (225/2426 duplicados entre medios) + buscado por VG detenido en Palpalá (2044) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1253 (1253 (VG a su ex pareja en Palpalá))."
 
 - id: q03
   tipo: geografica
-  query: femicidio en San Pedro de Jujuy
-  relevant_ids: [2478, 2476, 2467, 1696, 1695, 1694, 1691, 1689, 1686, 1613, 938, 286]
-  notas: "Segunda ciudad de la provincia. Sugeridos 2026-07-10: cobertura del juicio de Tamara Fierro CELEBRADO en San Pedro (hecho en Fraile Pintado) — la Dra. define si la query acepta cobertura judicial local"
+  query: femicidio en Fraile Pintado
+  relevant_ids: [2478, 2476, 2467, 1696, 1695, 1694, 1691, 1689, 1686, 1613, 938, 286, 1124, 1180, 1687, 1690, 934, 1688]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1). Reformulada (antes 'femicidio en San Pedro de Jujuy'): el femicidio de Tamara Fierro ocurrió en Fraile Pintado, dpto. Ledesma (Georef/BAHRA); en San Pedro solo fue el juicio. Criterio: cuenta el lugar del hecho. En el corpus congelado no hay femicidios ocurridos en San Pedro. Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1124,1180,1687,1690,934,1688 (más notas del caso Tamara Fierro)."
 
 - id: q04
   tipo: geografica
   query: caso femicidio Pampa Blanca
-  relevant_ids: [1216, 1215]
-  notas: "REFORMULADA 2026-07-10 (era 'Tilcara Quebrada': sin casos con víctima mujer en el corpus). Caso Angelina González, 15 años, hallada en descampado de Pampa Blanca (may-2025)"
+  relevant_ids: [1216, 1215, 1219, 1024, 1174]
+  notas: "REFORMULADA 2026-07-10 (era 'Tilcara Quebrada': sin casos con víctima mujer en el corpus). Caso Angelina González, 15 años, hallada en descampado de Pampa Blanca (may-2025) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1219,1024,1174 (1219 (Angelina González); 1024 y 1174 (otras muertes violentas en Pampa Blanca))."
 
 - id: q05
   tipo: temporal
   query: femicidio en noviembre 2025
-  relevant_ids: [1045, 1052, 1053]
-  notas: "REFORMULADA 2026-07-10 (era 'enero 2025': corpus arranca 16-ene-2025 y el primer femicidio cubierto es de may-2025). Caso Daniela Mamaní, barrio Gorriti, hallada 11-nov-2025"
+  relevant_ids: [1045, 1052, 1053, 106, 1680]
+  notas: "REFORMULADA 2026-07-10 (era 'enero 2025': corpus arranca 16-ene-2025 y el primer femicidio cubierto es de may-2025). Caso Daniela Mamaní, barrio Gorriti, hallada 11-nov-2025 Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +106,1680 (condena del femicidio de Daniela Mamaní, ocurrido en nov-2025 (cuenta la cobertura posterior, criterio de q20))."
 
 - id: q06
   tipo: temporal
   query: violencia de género durante el verano 2025 2026
-  relevant_ids: [2044, 225, 2426, 1623]
-  notas: "REFORMULADA 2026-07-10 (era 'verano 2024': fuera del rango del corpus). Período dic-2025 – mar-2026: VG Palpalá (ene y mar 2026) + posible femicidio La Quiaca (feb-2026)"
+  relevant_ids: [2044, 225, 2426, 1623, 1709, 1645, 1691]
+  notas: "REFORMULADA 2026-07-10 (era 'verano 2024': fuera del rango del corpus). Período dic-2025 – mar-2026: VG Palpalá (ene y mar 2026) + posible femicidio La Quiaca (feb-2026) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1709,1645,1691 (Alto Comedero y Calilegua (ene-2026); audiencia Fierro (feb-2026))."
 
 - id: q07
   tipo: temporal
   query: tentativa de femicidio primer semestre 2026
-  relevant_ids: [184, 1683, 1684, 2088, 2085, 198, 1577, 1573, 201, 2094, 885, 856, 1538, 1681, 1682, 667, 1679]
-  notas: "REFORMULADA 2026-07-10 (era '1er semestre 2025': tentativas jujeñas cubiertas son de 2026). Serie Marisol García/Perico (abr-2026, 15 artículos) + intento Alto Comedero con perro (667, 1679)"
+  relevant_ids: [184, 1683, 1684, 2088, 2085, 198, 1577, 1573, 201, 2094, 885, 856, 1538, 1681, 1682, 667, 1679, 1645]
+  notas: "REFORMULADA 2026-07-10 (era '1er semestre 2025': tentativas jujeñas cubiertas son de 2026). Serie Marisol García/Perico (abr-2026, 15 artículos) + intento Alto Comedero con perro (667, 1679) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1645 (intento de transfemicidio en Calilegua (ene-2026))."
 
 - id: q08
   tipo: vinculo
   query: femicidio cometido por pareja o ex pareja
-  relevant_ids: [106, 1680, 1045, 1052, 1053, 1623]
-  notas: "Vínculo íntimo, tipo más frecuente. Sugeridos 2026-07-10: Daniela Mamaní (expareja condenada a perpetua) + La Quiaca (pareja detenida). También 667/1679 si tentativas cuentan (agresor pareja). Fierro NO va: vínculo narco"
+  relevant_ids: [106, 1680, 1045, 1052, 1053, 1623, 667, 1679]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): suma 667/1679 (Alto Comedero, agresor pareja) como tentativa de femicidio."
 
 - id: q09
   tipo: vinculo
   query: violencia de género por familiar consanguíneo
   relevant_ids: []
-  notas: "Femicidio vinculado, victimario padre o hermano. VACÍA tras recorrido 2026-07-10: solo 2544 (tentativa entre hermanas, agresora mujer) y 1986 (ebrio atacó a padre y hermana) — ninguno encuadra como VG. Candidata a reformular en sesión"
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): se mantiene la query aunque quede vacía (sin casos de VG por familiar consanguíneo en el corpus)."
 
 - id: q10
   tipo: vinculo
   query: femicidio por conocido vecino o empleador
-  relevant_ids: [1190, 1684, 1052, 1053]
-  notas: "Sugeridos 2026-07-10: Patricia Farfán (confirmar vínculo leyendo nota completa), remisero de Marisol García (conocido/prestador), Mamaní hallada en local de un conocido ('el dueño del lugar')"
+  relevant_ids: [1190, 1684, 1052, 1053, 184]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): 1190 (Farfán, 'conocido de la víctima'), 1684, 1052, 1053. Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +184 (mismo imputado (remisero) que 1684)."
 
 - id: q11
   tipo: modalidad
   query: femicidio con arma blanca o arma de filo
-  relevant_ids: []
-  notas: "VACÍA tras recorrido 2026-07-10: ningún femicidio jujeño con arma blanca en el corpus (los apuñalamientos cubiertos tienen víctima varón). REVISAR con Dra.: 1645 (referente trans apuñalada en Calilegua) — depende de resolución Q1 (crímenes de odio)"
+  relevant_ids: [1645, 106, 1680]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): 1645 (Calilegua) es un ataque transodiante: intento de transfemicidio con arma blanca. Único caso del corpus. Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +106,1680 (Daniela Mamaní fue asesinada con arma blanca)."
 
 - id: q12
   tipo: modalidad
   query: tentativa de femicidio con fuego y quemaduras
-  relevant_ids: [201, 1573, 2094, 1682, 885, 856, 1538, 1681, 1683, 184, 1684, 2088, 2085, 198, 1577]
-  notas: "REFORMULADA 2026-07-10 (era 'arma de fuego': cero casos VG con arma de fuego en el corpus). Caso Marisol García/Perico: secuestrada, abusada, golpeada y quemada (abr-2026)"
+  relevant_ids: [201, 1573, 2094, 1682, 885, 856, 1538, 1681, 1683, 184, 1684, 2088, 2085, 198, 1577, 2101, 977]
+  notas: "REFORMULADA 2026-07-10 (era 'arma de fuego': cero casos VG con arma de fuego en el corpus). Caso Marisol García/Perico: secuestrada, abusada, golpeada y quemada (abr-2026) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +2101,977 (golpeó a su expareja e incendió su domicilio; incendio de la casa de una madre, sospechoso su ex)."
 
 - id: q13
   tipo: modalidad
   query: femicidio por estrangulamiento o asfixia
-  relevant_ids: [667, 1679]
-  notas: "Sugeridos 2026-07-10: intento de Alto Comedero (indicios de estrangulamiento en ambas coberturas). REVISAR: 2454 (ahorcamiento con hipótesis de autolesión — aplica resolución Q3 de F3b §9.2)"
+  relevant_ids: [667, 1679, 201]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): 667/1679. Excluida 2454 (ahorcamiento: sin sospechosos ni otra hipótesis que la autolesión). Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +201 (Marisol García: signos de asfixia)."
 
 - id: q14
   tipo: interseccional
   query: femicidio de mujer indígena o comunidad originaria
   relevant_ids: []
-  notas: "IMPORTANTE — VACÍA A PROPÓSITO (hallazgo 2026-07-10): cero artículos con marcador étnico en 1558 noticias. El subregistro de Gómez 2023 se reproduce en el corpus 2025-26. Evidencia empírica para el informe, no defecto del eval. NO reformular"
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): VACÍA A PROPÓSITO. Subregistro (citar bibliografía específica sobre feminicidios indígenas, revista Pacha)."
 
 - id: q15
   tipo: interseccional
   query: violencia de género migrante o extranjera
   relevant_ids: []
-  notas: "IMPORTANTE — VACÍA A PROPÓSITO (hallazgo 2026-07-10): único match es 660 (Villazón, Bolivia — excluido por regla geográfica). Subregistro de migrantes (Gómez 2023) confirmado en corpus 2025-26. NO reformular"
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): VACÍA A PROPÓSITO. 1647 (Delicia Mamani) excluida: desaparición fuera de Jujuy, víctima no jujeña. 660 excluida (Bolivia). Subregistro de migrantes."
 
 - id: q16
   tipo: interseccional
   query: femicidio menor de edad víctima adolescente
-  relevant_ids: [1216, 1215]
-  notas: "Sugeridos 2026-07-10: Angelina González, 15 años (confirmado en contenido), Pampa Blanca may-2025"
+  relevant_ids: [1216, 1215, 1219]
+  notas: "Sugeridos 2026-07-10: Angelina González, 15 años (confirmado en contenido), Pampa Blanca may-2025 Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1219 (Angelina González)."
 
 - id: q17
   tipo: estado_judicial
   query: femicida condenado sentencia firme
-  relevant_ids: [286, 937, 1686, 106, 1680, 1190]
-  notas: "Sugeridos 2026-07-10: perpetuas de Guerrero (Fierro ×3), expareja de Mamaní (×2) y femicida de Farfán"
+  relevant_ids: [286, 937, 1686, 106, 1680, 1190, 1687]
+  notas: "Sugeridos 2026-07-10: perpetuas de Guerrero (Fierro ×3), expareja de Mamaní (×2) y femicida de Farfán Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1687 (sentencia del caso Fierro)."
 
 - id: q18
   tipo: estado_judicial
   query: imputado femicidio detenido preventivamente
-  relevant_ids: [184, 1683, 1216, 1215, 1623]
-  notas: "Sugeridos 2026-07-10: preventiva Perico (×2), imputación Angelina González (×2), pareja detenida La Quiaca. Ampliables: 2088, 2085, 1577, 198 (detención Perico)"
+  relevant_ids: [184, 1683, 1216, 1215, 1623, 198, 1577]
+  notas: "Sugeridos 2026-07-10: preventiva Perico (×2), imputación Angelina González (×2), pareja detenida La Quiaca. Ampliables: 2088, 2085, 1577, 198 (detención Perico) Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +198,1577 (caso Perico, mismo imputado que 184/1683)."
 
 - id: q19
   tipo: estado_judicial
@@ -139,8 +143,8 @@
 - id: q20
   tipo: open_ended
   query: mujer asesinada Jujuy 2026
-  relevant_ids: [1623, 1678, 851]
-  notas: "Query genérica baseline. Sugeridos 2026-07-10: La Quiaca (feb), Nancy Fuertes/puente Paraguay (abr), María Luz Herrera (abr, investigación). REVISAR: si cobertura 2026 de hechos 2025 cuenta (condenas Fierro/Mamaní)"
+  relevant_ids: [1623, 1678, 851, 286, 937, 1686, 106, 1680, 934, 1687, 1691, 1694, 2476, 656, 2408, 2409, 652]
+  notas: "Validado Dra. Gómez 2026-10-12 (sesión B1): cuenta la cobertura de 2026 de hechos de 2025 (condenas Fierro 286/937/1686 y Mamaní 106/1680). Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +934,1687,1691,1694,2476,656,2408,2409,652 (cobertura 2026 del caso Fierro; casos puente Paraguay y Ciudad de Nieva (2026))."
 
 - id: q21
   tipo: contexto
@@ -151,8 +155,8 @@
 - id: q22
   tipo: contexto
   query: plan provincial de prevención de violencia de género en Jujuy
-  relevant_ids: [1701, 1704, 1167]
-  notas: "Sugeridos 2026-07-10: Plan Provincial 2026-2028, plan ante ONU-Mujeres, pulseras electrónicas"
+  relevant_ids: [1701, 1704, 1167, 1702]
+  notas: "Sugeridos 2026-07-10: Plan Provincial 2026-2028, plan ante ONU-Mujeres, pulseras electrónicas Pooling 2026-10-12 (top-5 de e5/mpnet/BETO/BM25, adjudicado por el autor): +1702 (datos presentados por el Consejo Provincial de Mujeres)."
 
 - id: q23
   tipo: contexto

@@ -118,36 +118,36 @@
 ## 17. Milestone — Sesión con la co-directora (manual, bloquea 18–20)
 
 - [x] 17.1 Generar candidatos BM25 por query y exportar a `docs/eval_candidatos_bm25.md`
-- [ ] 17.2 Compartir `data/rag_eval_set.yaml` + `docs/eval_candidatos_bm25.md` con la co-directora
-- [ ] 17.3 Sesión de anotación: rellenar `relevant_ids` para las 20 queries
-- [ ] 17.4 Actualizar `data/rag_eval_set.yaml` con los relevant_ids anotados
-- [ ] 17.5 Validar que todas las queries tienen relevant_ids no vacíos
+- [x] 17.2 Compartir `data/rag_eval_set.yaml` + `docs/eval_candidatos_bm25.md` con la co-directora
+- [x] 17.3 Sesión de anotación: rellenar `relevant_ids` para las 20 queries — sesión B1 con la Dra. Gómez, 2026-10-12 (26 queries)
+- [x] 17.4 Actualizar `data/rag_eval_set.yaml` con los relevant_ids anotados
+- [x] 17.5 Validar que todas las queries tienen relevant_ids no vacíos — 23 con relevant_ids; q09, q14 y q15 vacías **por decisión explícita** (sin casos en el corpus). Completado además con pooling (36 juicios agregados)
 
 ## 18. Milestone — Correr eval completo (post-anotación)
 
-- [ ] 18.1 Abrir notebook: `uv run --extra eval jupyter lab notebooks/evaluacion_retrieval.ipynb`
-- [ ] 18.2 Descomentar las celdas de cómputo (`RESULTS`, `BM25_RESULTS`, `DF_EMBEDDERS`, `DF_F5`, `por_tipo_df`)
-- [ ] 18.3 Ejecutar todas las celdas (Cell > Run All)
-- [ ] 18.4 Anotar el modelo ganador en `WINNER`
+- [x] 18.1 ~~Abrir notebook~~ Reemplazado por `scripts/evaluar_retrieval.py` (2026-10-12): el notebook comparaba las queries de cada modelo contra los vectores de e5 guardados en la base y tenía 3 de los 5 modelos. Ver `docs/eval_retrieval.md`: `uv run --extra eval jupyter lab notebooks/evaluacion_retrieval.ipynb`
+- [x] 18.2 ~~Descomentar~~ n/a (ver 18.1) las celdas de cómputo (`RESULTS`, `BM25_RESULTS`, `DF_EMBEDDERS`, `DF_F5`, `por_tipo_df`)
+- [x] 18.3 Ejecutado `scripts/evaluar_retrieval.py` en la imagen serve, corpus congelado (`fecha_scraping < 2026-07-11`)
+- [x] 18.4 Ganador: `multilingual-e5-base` (MRR 0,558; nDCG@5 0,474; significativo contra BETO y mpnet)
 
 ## 19. Milestone — Escribir docs/eval_embedders.md (cierra F4)
 
-- [ ] 19.1 Generar tabla markdown desde `DF_EMBEDDERS` en el notebook
-- [ ] 19.2 Crear `docs/eval_embedders.md` con tabla comparativa + modelo seleccionado + justificación
+- [x] 19.1 Tabla generada por el script (`--md`)
+- [x] 19.2 Crear `docs/eval_embedders.md` con tabla comparativa + modelo seleccionado + justificación
 
 ## 20. Milestone — Escribir docs/eval_retrieval.md (entregable F5)
 
-- [ ] 20.1 Generar tabla markdown desde `DF_F5` y `por_tipo_df` en el notebook
-- [ ] 20.2 Crear `docs/eval_retrieval.md` con tabla sistema-vs-BM25 + análisis cualitativo por tipo + conclusiones
+- [x] 20.1 Tablas generadas por el script, más búsqueda híbrida (RRF) y bootstrap pareado
+- [x] 20.2 Crear `docs/eval_retrieval.md` con tabla sistema-vs-BM25 + análisis cualitativo por tipo + conclusiones
 
 ## 21. Milestone — Cierre en vault Obsidian (manual)
 
-- [ ] 21.1 Actualizar frontmatter de F4 en el vault: `estado: completada`, chunks D–G marcados `[x]`
-- [ ] 21.2 Actualizar frontmatter de F5 en el vault: `estado: completada`, alcance retrieval-only documentado
+- [x] 21.1 Actualizar frontmatter de F4 en el vault: `estado: completada`, chunks D–G marcados `[x]`
+- [x] 21.2 Actualizar frontmatter de F5 en el vault: `estado: completada`, alcance retrieval-only documentado
 
 ## 22. Milestone — Re-embeber si gana otro modelo (condicional)
 
-- [ ] 22.1 (Solo si ganador ≠ `intfloat/multilingual-e5-base`) Actualizar `EMBEDDING_MODEL` y `EMBEDDING_DIM` en settings
+- [x] 22.1 No aplica: ganó `intfloat/multilingual-e5-base`. (Solo si ganador ≠ `intfloat/multilingual-e5-base`) Actualizar `EMBEDDING_MODEL` y `EMBEDDING_DIM` en settings
 - [ ] 22.2 (Solo si dim cambia) Generar y aplicar migración Alembic para alterar columna `embedding`
 - [ ] 22.3 Re-embeber corpus: `uv run python -m femiscraper.main embed --model <ganador> --include-unclassified`
 - [ ] 22.4 Smoke test post re-embeber: `uv run python -m femiscraper.main search "femicidio" --top-k 5 --output text`
