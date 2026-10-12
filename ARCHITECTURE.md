@@ -659,22 +659,30 @@ el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el p
 | Contenedor | Estado | Imagen construida | Notas |
 |---|---|---|---|
 | `femiscraper-postgres-1` | Up, healthy | — | `127.0.0.1:5432` |
-| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-08-16 | Contenedor creado el 2026-08-30. Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
+| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-10-12 | Contenedor recreado el 2026-10-12 (antes: imagen del 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
 | `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
 | `ingest-job` (efímero) | — | 2026-09-08 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
 
-> [!warning] La imagen del MCP está desactualizada respecto del schema
-> La imagen `femiscraper-femiscraper-mcp` es del 2026-08-16, anterior a las migraciones 0005–0008.
-> Su `models.py` declara `tipo_caso_enum` sin `no_aplica`. Verificado el 2026-10-12 con llamadas de
-> solo lectura al MCP: **`consultar_caso` sobre una noticia `no_aplica` y `listar_por_filtros` sin
-> filtro de clasificación fallan** con `'no_aplica' is not among the defined enum values`.
-> `buscar_noticias`, `estadisticas`, `buscar_texto("femicidio")` y `listar_por_filtros` con
-> `clasificacion=["relevante"]` responden bien. Se corrige reconstruyendo y recreando
-> `femiscraper-mcp` (`docker compose build femiscraper-mcp && docker compose up -d
-> femiscraper-mcp`), con una prueba de humo del chatbot después.
+> [!success] Resuelto el 2026-10-12: imagen del MCP desactualizada respecto del schema
+> La imagen anterior de `femiscraper-femiscraper-mcp` (2026-08-16) era previa a las migraciones
+> 0005–0008 y su `models.py` declaraba `tipo_caso_enum` sin `no_aplica`: **`consultar_caso` sobre
+> una noticia `no_aplica` (p. ej. id 1647) y `listar_por_filtros` sin filtro de clasificación
+> fallaban** con `'no_aplica' is not among the defined enum values`.
+>
+> Se reconstruyó y recreó solo el MCP (`docker compose build femiscraper-mcp && docker compose up
+> -d --no-deps femiscraper-mcp`; **`--no-deps` siempre**, para no recrear Postgres). Imagen nueva:
+> 2026-10-12. Verificado después: `grep -c no_aplica /app/femiscraper/storage/models.py` da 1, y
+> `consultar_caso(1647)`, `listar_por_filtros(limit=50)`, `buscar_noticias` y `estadisticas`
+> responden sin error.
+>
+> **El chatbot no se reconecta solo:** tras recrear el MCP, la prueba de humo falló (respuesta sin
+> fuentes; en `chatbot-api-1`, `MCPError: Session not found`). Hizo falta `docker restart
+> chatbot-api-1`; después registró las tools y la prueba de humo pasó.
 
-Disco del servidor: 80 % usado (`df -h /`, 2026-10-12). Mordor aloja otros servicios; el
-postmortem de la capa 2 recomienda mantenerlo bajo 85 % antes de cualquier rebuild.
+Disco del servidor: 80 % usado antes del rebuild y 85 % después (`df -h /`, 2026-10-12). La imagen
+vieja del MCP quedó sin etiqueta (*dangling*, 5,34 GB) y la caché de build casi no liberó espacio.
+Mordor aloja otros servicios; el postmortem de la capa 2 recomienda mantenerlo bajo 85 % antes de
+cualquier rebuild.
 
 ---
 
@@ -719,7 +727,7 @@ df -h /
 | 2026-08-08 → 2026-09-06 | La ingesta programada no corrió en 29 días | BusyBox `crond` descarta en silencio un crontab que no es de root; con `-l` (syslog) el fallo era invisible. En la misma auditoría: imágenes anteriores a la capa 2, contenedores apuntando a `localhost`, imagen sin el prompt | `docs/postmortem-scheduler-crond.md` |
 | 2026-09-07 → 2026-09-08 | Capa 2 caída ~36 h con `TOTAL: ok` | OpenCode Go empezó a exigir `x-opencode-session`; la falta de `tenacity` en la imagen ocultaba el error real; el stage no fallaba ante 100 % de errores | `docs/postmortem-capa2-opencode-go.md` |
 | 2026-09-08 | Postgres en bucle de reinicio | Disco al 100 % por rebuilds de la imagen `serve`; se liberaron 20 GB sin pérdida de datos | ídem, § 4 |
-| detectado 2026-10-12 | Dos tools del MCP fallan sobre notas `no_aplica` | Imagen del MCP anterior a la migración `0007` (§ 12.3) | sin postmortem (abierto) |
+| 2026-10-12 | Dos tools del MCP fallan sobre notas `no_aplica` | Imagen del MCP anterior a la migración `0007`. Resuelto el mismo día con rebuild del MCP y reinicio de `chatbot-api-1`, que no se reconecta solo (§ 12.3) | sin postmortem (resuelto) |
 
 Patrón común de los postmortems: **el camino automatizado tenía una condición que el manual no
 ejercitaba, y la falla se reportaba como éxito o como silencio.** Cada caso dejó un test de
@@ -731,6 +739,10 @@ regresión (`tests/test_scheduler_config.py`, `tests/test_compose_db_url.py`,
 - Después de tocar el CLI, las migraciones, las dependencias o el prompt: **rebuild de las imágenes
   `serve`** (`docker compose build ingest-job femiscraper-mcp`). Correr el comando en el host no
   actualiza el camino automatizado.
+- Recrear el MCP siempre con `docker compose up -d --no-deps femiscraper-mcp` (nunca recrear
+  Postgres) y **después reiniciar `chatbot-api-1`**: el chatbot no se reconecta solo a un MCP
+  recreado (`Session not found`, verificado el 2026-10-12). Cerrar con la prueba de humo del
+  chatbot.
 - **No correr `pytest` en el servidor:** `tests/conftest.py` usa el `DB_URL` del `.env`, que en
   Mordor es producción (`tests/test_no_deja_basura.py` documenta un caso).
 - Backups: `scripts/backup_db.sh [dir]` (`pg_dump` formato custom) y `scripts/restore_db.sh
@@ -815,8 +827,7 @@ Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) 
 
 1. **Notas, no casos.** No hay resolución de entidades: el sistema no puede contar casos
    (`add-caso-entity`). `consultar_caso` recibe un id de noticia.
-2. **La capa 2 no llega al chatbot** (§ 9.2) y dos tools fallan sobre `no_aplica` hasta que se
-   reconstruya la imagen del MCP (§ 12.3).
+2. **La capa 2 no llega al chatbot** (§ 9.2).
 3. **Falsos negativos de la capa 1 no medidos:** lo descartado no se revisa (ADR 0002, camino A).
 4. **Correcciones humanas sin trazabilidad:** se hacen por SQL y una re-corrida de la capa 2 podría
    pisarlas (`revisar-capa2`).

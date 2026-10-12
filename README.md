@@ -121,7 +121,9 @@ Requisitos y advertencias del despliegue:
   el scheduler parado en la raíz del proyecto. Editar el crontab requiere
   `docker compose --profile cron restart scheduler`.
 - Después de tocar el CLI, las migraciones, las dependencias o `data/prompt_ufem.md`, **reconstruir
-  las imágenes `serve`** (`docker compose build ingest-job femiscraper-mcp`) y recrear el MCP. Correr
+  las imágenes `serve`** (`docker compose build ingest-job femiscraper-mcp`) y recrear el MCP con
+  `docker compose up -d --no-deps femiscraper-mcp`; después reiniciar `chatbot-api-1`, que no se
+  reconecta solo a un MCP recreado. Correr
   el comando en el host no actualiza el camino automatizado (ver
   [postmortem del scheduler](docs/postmortem-scheduler-crond.md)).
 
