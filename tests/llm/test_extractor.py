@@ -144,6 +144,27 @@ def test_no_aplica_no_se_convierte_en_abstencion(extractor, monkeypatch):
     assert r.requiere_revision is False
 
 
+def test_respuesta_truncada_por_tope_de_tokens_falla_con_mensaje_claro(
+    extractor, monkeypatch
+):
+    """DeepSeek V4 gasta tokens razonando: si se agota el tope, el JSON no cierra.
+
+    El error tiene que decir que fue truncamiento, no "JSON inválido", para no
+    mandar a depurar el prompt cuando el problema es `LLM_MAX_TOKENS`.
+    """
+
+    class _RespuestaTruncada(_RespuestaFalsa):
+        class _Choice(_RespuestaFalsa._Choice):
+            finish_reason = "length"
+
+    def fake_completion(**kwargs):
+        return _RespuestaTruncada("")
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    with pytest.raises(ExtractorError, match="LLM_MAX_TOKENS"):
+        extractor.extraer("Titulo", "contenido")
+
+
 def test_la_llamada_al_llm_lleva_timeout(extractor, monkeypatch):
     """Sin timeout, un cuelgue del proveedor deja el lote esperando para siempre.
 

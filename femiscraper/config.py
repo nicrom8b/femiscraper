@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     # (y el `ingest` desatendido) esperando indefinidamente.
     LLM_TIMEOUT: float = 120.0
     LLM_NUM_RETRIES: int = 2
+    # Tope de tokens por llamada. DeepSeek V4 razona antes de responder y esos
+    # tokens también consumen el presupuesto: con 4096 el JSON de la capa 2
+    # quedaba truncado o vacío en noticias largas o ambiguas.
+    LLM_MAX_TOKENS: int = 8192
 
     model_config = SettingsConfigDict(
         env_file=".env",

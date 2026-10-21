@@ -73,11 +73,17 @@ class ExtractorLLM:
             extra_headers=self._headers(),
             messages=mensajes,
             temperature=0.1,
-            max_tokens=4096,
+            max_tokens=settings.LLM_MAX_TOKENS,
             timeout=settings.LLM_TIMEOUT,
             num_retries=settings.LLM_NUM_RETRIES,
         )
-        contenido = resp.choices[0].message.content
+        choice = resp.choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            raise ExtractorError(
+                "El LLM agotó los tokens antes de cerrar el JSON "
+                "(respuesta truncada); revisar LLM_MAX_TOKENS."
+            )
+        contenido = choice.message.content
         if not isinstance(contenido, str):
             raise ExtractorError("El proveedor no devolvió texto.")
         return contenido
@@ -110,6 +116,8 @@ class ExtractorLLM:
                     {"role": "user", "content": usuario},
                 ]
             )
+        except ExtractorError:
+            raise
         except Exception as exc:  # noqa: BLE001 - error del proveedor
             raise ExtractorError(f"Fallo la llamada al LLM: {exc}") from exc
 
