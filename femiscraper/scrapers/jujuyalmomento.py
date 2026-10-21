@@ -102,7 +102,7 @@ class JujuyAlMomentoScraper(BaseScraper):
                 articulo = self._parsear_articulo(url, art_html)
                 if articulo is None:
                     continue
-                if articulo.fecha < self.fecha_limite:
+                if articulo.fecha < self.piso:
                     stop = True
                     break
                 yield articulo

@@ -46,7 +46,7 @@ para instalar y correr, [`../README.md`](../README.md).
 | [protocolo-etiquetado-binario.md](protocolo-etiquetado-binario.md) | Protocolo de etiquetado de relevancia temática y esquema de dos capas (2026-07-10) |
 | [validacion-fuentes-2026-04-19.md](validacion-fuentes-2026-04-19.md) | Validación inicial de los 10 medios: HTTP, selectores, recomendación por medio |
 | [sondeo-historico-2026-05-16.md](sondeo-historico-2026-05-16.md) | Arreglos de scrapers y cobertura desde 2026-01-01 |
-| [sondeo-historico-2020-2026-05-17.md](sondeo-historico-2020-2026-05-17.md) | Factibilidad de extender la cobertura a 2020 por medio |
+| [sondeo-historico-2020-2026-05-17.md](sondeo-historico-2020-2026-05-17.md) | Factibilidad de extender la cobertura a 2020 por medio + resultado real del backfill a 2021 (2026-10-21) |
 
 ## Diseños y planes de implementación
 

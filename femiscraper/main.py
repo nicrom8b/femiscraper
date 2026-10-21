@@ -87,11 +87,13 @@ _SCRAPER_FACTORIES = {
 }
 
 
-def _build_scrapers(fuentes: list[str]):
+def _build_scrapers(fuentes: list[str], fecha_desde: date | None = None, fecha_hasta: date | None = None):
     kwargs = dict(
         fecha_limite=settings.FECHA_LIMITE,
         delay_articulo=settings.DELAY_ARTICULO,
         delay_pagina=settings.DELAY_PAGINA,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
     )
     return [_SCRAPER_FACTORIES[f](**kwargs) for f in fuentes]
 
@@ -109,7 +111,7 @@ def cmd_scrape(args: argparse.Namespace) -> None:
     else:
         fuentes = list(_SCRAPER_FACTORIES)
 
-    scrapers = _build_scrapers(fuentes)
+    scrapers = _build_scrapers(fuentes, fecha_desde=args.desde, fecha_hasta=args.hasta)
 
     runner = ScraperRunner(scrapers, SessionLocal)
     stats_list = runner.run()
@@ -534,6 +536,8 @@ def main() -> None:
     group = p_scrape.add_mutually_exclusive_group(required=True)
     group.add_argument("--fuente", metavar="ID", help="Scraper a ejecutar")
     group.add_argument("--all", action="store_true", help="Ejecutar todos los scrapers")
+    p_scrape.add_argument("--desde", type=date.fromisoformat, default=None, help="Fecha mínima YYYY-MM-DD (backfill histórico; overridea FECHA_LIMITE en esta corrida)")
+    p_scrape.add_argument("--hasta", type=date.fromisoformat, default=None, help="Fecha máxima YYYY-MM-DD (limita la ventana por arriba)")
     p_scrape.set_defaults(func=cmd_scrape)
 
     p_sample = sub.add_parser("sample", help="Exportar muestra para etiquetado")

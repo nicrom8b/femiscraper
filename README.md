@@ -133,7 +133,7 @@ Requisitos y advertencias del despliegue:
 
 | Subcomando | Flags principales | Qué hace |
 |---|---|---|
-| `scrape` | `--fuente ID` o `--all` | Scrapea un medio o los 10 |
+| `scrape` | `--fuente ID` o `--all`, `--desde YYYY-MM-DD`, `--hasta YYYY-MM-DD` | Scrapea un medio o los 10; la ventana opcional overridea `FECHA_LIMITE` solo en esa corrida |
 | `stats` | — | Cantidad y rango de fechas por medio |
 | `sample` | `--n 48`, `--seed 42`, `--output dataset_labels.csv`, `--fuente` | Exporta una muestra para etiquetar |
 | `train` | `--csv`, `--label-col etiqueta`, `--output models/classifier.joblib` | Entrena la capa 1 y muestra métricas de CV |
@@ -149,6 +149,10 @@ Ejemplos:
 ```bash
 uv run python -m femiscraper.main scrape --all
 uv run python -m femiscraper.main stats
+
+# Backfill histórico (no toca FECHA_LIMITE ni la ingesta diaria)
+uv run python -m femiscraper.main scrape --fuente todojujuy --desde 2021-01-01
+uv run python -m femiscraper.main scrape --fuente somosjujuy --desde 2021-01-01 --hasta 2024-12-31
 
 # Capa 1: entrenar con la columna binaria y clasificar
 uv run python -m femiscraper.main train --csv dataset_labels_binario.csv \
@@ -221,6 +225,7 @@ documentación.
 | `LLM_BASE_URL` | no | `https://opencode.ai/zen/go/v1` | Endpoint del proveedor |
 | `LLM_UMBRAL_CONFIANZA` | no | `0.6` | Por debajo, la capa 2 se abstiene y marca para revisión |
 | `LLM_TIMEOUT` / `LLM_NUM_RETRIES` | no | `120.0` / `2` | Timeout y reintentos por llamada |
+| `LLM_MAX_TOKENS` | no | `8192` | Tope de tokens por llamada; incluye los tokens de razonamiento del modelo |
 | `VOYAGE_API_KEY` / `OPENAI_API_KEY` | no | vacío | Solo para embeddings comerciales (no usados en producción) |
 
 > [!warning]

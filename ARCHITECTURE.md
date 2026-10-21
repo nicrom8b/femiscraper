@@ -1,9 +1,9 @@
 # Arquitectura — femiscraper
 
-> **Última verificación:** 2026-10-12, contra el código del commit `6d3874a` y contra el
-> despliegue en el servidor Mordor (mismo commit). Los números de corpus de este documento son
-> una foto de ese día (consultas `SELECT` sobre la base de producción); los resultados de
-> evaluación citan su documento de origen.
+> **Última verificación:** 2026-10-21, contra el código del commit `bbb3b12` y el corpus de la
+> base de producción. Las imágenes Docker se reconstruyeron; los contenedores en ejecución se
+> recrean recién al desplegar. Los números de corpus son una foto de ese día (consultas `SELECT`
+> sobre la base de producción); los resultados de evaluación citan su documento de origen.
 
 ---
 
@@ -66,21 +66,21 @@ flowchart LR
   relevantes, y cuando decide `no_aplica` degrada la noticia a `irrelevante` y le borra el
   embedding: la saca del índice. Una noticia relevante está en el índice tenga o no `tipo_caso`.
 
-### Estado del corpus (2026-10-12, producción)
+### Estado del corpus (2026-10-21, producción)
 
 | Medida | Valor | Fuente |
 |---|---:|---|
-| Noticias totales | 5.196 | `SELECT count(*) FROM noticias` |
-| `relevante` | 716 | ídem, por `clasificacion` |
-| `irrelevante` | 4.480 (incluye 388 rechazos `no_aplica` de la capa 2) | ídem |
+| Noticias totales | 19.651 | `SELECT count(*) FROM noticias` |
+| `relevante` | 2.417 | ídem, por `clasificacion` |
+| `irrelevante` | 17.234 (incluye 990 rechazos `no_aplica` de la capa 2) | ídem |
 | `sin_clasificar` | 0 | ídem |
-| Con embedding (índice RAG) | 715 (todas `relevante`; 1 relevante pendiente de embeber) | `embedding IS NOT NULL` |
-| Procesadas por la capa 2 (`llm_model` no nulo) | 1.031 | ídem |
+| Con embedding (índice RAG) | 2.417 (todas `relevante`) | `embedding IS NOT NULL` |
+| Procesadas por la capa 2 (`llm_model` no nulo) | 3.334 | ídem |
 | Etiquetadas a mano en capa 2 (set dorado) | 73 | `llm_model IS NULL AND tipo_caso IS NOT NULL` |
-| Marcadas para revisión (`requiere_revision`) | 52 (13 sin `tipo_caso`) | ídem |
-| Rango de `fecha` | 2025-01-02 → 2026-10-12 | `min/max(fecha)` |
+| Marcadas para revisión (`requiere_revision`) | 276 (55 sin `tipo_caso`) | ídem |
+| Rango de `fecha` | 2021-01-01 → 2026-10-21 | `min/max(fecha)` |
 | Versión de schema | Alembic `0008` | `alembic_version` |
-| Tamaño de la tabla | 53 MB | `pg_total_relation_size` |
+| Tamaño de la tabla | 149 MB | `pg_total_relation_size` |
 
 > [!important] Notas no son casos
 > Por decisión de la co-directora (sesión B1, 2026-10-12), el informe **no publica conteos de
@@ -89,24 +89,27 @@ flowchart LR
 > requiere resolución de entidades" y la propuesta `openspec/changes/add-caso-entity`). Por eso este
 > documento no desagrega el corpus por `tipo_caso`.
 
-Noticias por medio (producción, 2026-10-12):
+Noticias por medio (producción, 2026-10-21, tras el backfill a 2021):
 
 | Fuente (`fuente`) | Noticias | Fecha más antigua | Fecha más reciente |
 |---|---:|---|---|
-| `todojujuy` | 1.075 | 2025-01-16 | 2026-10-12 |
-| `jujuyaldia` | 875 | 2025-01-02 | 2026-10-11 |
-| `somosjujuy` | 828 | 2026-02-02 | 2026-10-11 |
-| `eltribuno` | 661 | 2026-03-09 | 2026-10-12 |
-| `jujuyalmomento` | 587 | 2026-05-06 | 2026-10-12 |
-| `quepasajujuy` | 502 | 2026-05-02 | 2026-10-10 |
-| `pregon` | 363 | 2026-01-02 | 2026-10-08 |
-| `elsubmarino` | 160 | 2025-01-06 | 2026-10-11 |
-| `portaldelnorte` | 125 | 2025-01-06 | 2026-10-01 |
-| `jujuynoticias` | 20 | 2025-01-24 | 2026-10-01 |
+| `somosjujuy` | 7.492 | 2021-01-01 | 2026-10-16 |
+| `jujuyaldia` | 4.904 | 2021-01-01 | 2026-10-17 |
+| `todojujuy` | 3.322 | 2021-01-01 | 2026-10-18 |
+| `pregon` | 1.012 | 2025-06-01 | 2026-10-15 |
+| `eltribuno` | 742 | 2026-03-09 | 2026-10-19 |
+| `jujuyalmomento` | 661 | 2026-05-06 | 2026-10-18 |
+| `quepasajujuy` | 579 | 2026-05-02 | 2026-10-18 |
+| `elsubmarino` | 536 | 2021-01-03 | 2026-10-17 |
+| `portaldelnorte` | 158 | 2023-08-23 | 2026-10-14 |
+| `jujuynoticias` | 141 | 2021-10-29 | 2026-10-01 |
 
-La cobertura temporal es despareja porque varios medios no exponen histórico más allá de cierta
-profundidad de paginación (ver `docs/sondeo-historico-2026-05-16.md` y
-`docs/sondeo-historico-2020-2026-05-17.md`).
+El backfill histórico de 2026-10-16/17 llevó el corpus de 5.247 a 19.651 noticias
+(14.404 nuevas). Cinco medios alcanzan 2021 (`somosjujuy`, `jujuyaldia`,
+`todojujuy`, `elsubmarino`, `jujuynoticias`); `pregon` se estanca en 2025-06 por
+rate limiting del AJAX y `portaldelnorte` no archiva antes de 2023-08. `eltribuno`,
+`jujuyalmomento` y `quepasajujuy` solo exponen cobertura reciente por restricción
+del medio (ver `docs/sondeo-historico-2020-2026-05-17.md`).
 
 ---
 

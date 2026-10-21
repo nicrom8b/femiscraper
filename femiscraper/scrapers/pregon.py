@@ -1,15 +1,19 @@
 import json
+import logging
 import re
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Iterator
 
+import requests
 from bs4 import BeautifulSoup
 
 from femiscraper.scrapers.base import BaseScraper, RawArticle
 
 if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://www.pregon.com.ar/Policial"
 AJAX_URL = "https://www.pregon.com.ar/CalledConsultasExternas.php"
@@ -127,9 +131,16 @@ class PregonScraper(BaseScraper):
         )
 
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        # En backfill (con ventana) NO se puede cortar cuando la primera página ya
+        # es conocida: los artículos viejos están más abajo. Se pagina hasta el
+        # piso de fechas o hasta que el endpoint deje de avanzar (estancamiento).
+        backfill = self.fecha_desde is not None
+        vistos_run: set[str] = set()
+
         # Página inicial
         html = self._get(BASE_URL)
         urls_iniciales = self._links_pagina_inicial(html)
+        vistos_run.update(urls_iniciales)
         ids_vistos = [i for u in urls_iniciales if (i := self._id_desde_url(u))]
 
         stop = False
@@ -142,31 +153,46 @@ class PregonScraper(BaseScraper):
             articulo = self._parsear_articulo(url, art_html)
             if articulo is None:
                 continue
-            if articulo.fecha < self.fecha_limite:
+            if articulo.fecha < self.piso:
                 stop = True
                 break
             yield articulo
 
-        if stop or (repo is not None and pagina_toda_conocida):
+        if stop or (not backfill and repo is not None and pagina_toda_conocida):
             return
 
         # Loop AJAX
         while True:
             time.sleep(self.delay_pagina)
-            resp = self._session.post(
-                AJAX_URL,
-                json=self._construir_payload(ids_vistos),
-                headers={**self._session.headers, **_AJAX_HEADERS},
-                timeout=self.timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
+            try:
+                resp = self._session.post(
+                    AJAX_URL,
+                    json=self._construir_payload(ids_vistos),
+                    headers={**self._session.headers, **_AJAX_HEADERS},
+                    timeout=self.timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            except (requests.RequestException, ValueError):
+                # El CMS devuelve HTTP 400 / no-JSON bajo rate limit transitorio:
+                # cortamos con lo ya recorrido en vez de abortar la corrida.
+                logger.warning(
+                    "pregon: el endpoint AJAX falló (¿rate limit?) — fin de la corrida"
+                )
+                return
 
             nuevas_urls = self._links_pagina_inicial(data.get("nota", ""))
             nuevos_ids = [int(i) for i in data.get("contenidos", [])]
 
             if not nuevas_urls:
                 break
+
+            if backfill:
+                nuevas = [u for u in nuevas_urls if u not in vistos_run]
+                if not nuevas:
+                    # El endpoint repite la misma ventana: no hay más histórico accesible.
+                    return
+                vistos_run.update(nuevas_urls)
 
             ids_vistos = nuevos_ids
 
@@ -179,9 +205,9 @@ class PregonScraper(BaseScraper):
                 articulo = self._parsear_articulo(url, art_html)
                 if articulo is None:
                     continue
-                if articulo.fecha < self.fecha_limite:
+                if articulo.fecha < self.piso:
                     return
                 yield articulo
 
-            if repo is not None and pagina_toda_conocida:
+            if not backfill and repo is not None and pagina_toda_conocida:
                 return

@@ -117,7 +117,7 @@ class QuePasaJujuyScraper(BaseScraper):
                 raw = self._parse_articulo(url_art, html_art)
                 if raw is None:
                     continue
-                if raw.fecha < self.fecha_limite:
+                if raw.fecha < self.piso:
                     parar = True
                     break
                 yield raw

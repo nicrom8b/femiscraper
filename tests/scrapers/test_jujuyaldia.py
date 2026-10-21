@@ -75,6 +75,24 @@ def test_scrape_es_generator():
     assert inspect.isgeneratorfunction(JujuyAlDiaScraper.scrape)
 
 
+@responses_lib.activate
+def test_ventana_historica_define_el_piso_en_la_api():
+    responses_lib.add(
+        responses_lib.GET, WP_API_URL,
+        json=[], status=200, headers={"X-WP-TotalPages": "1"},
+    )
+    scraper = JujuyAlDiaScraper(
+        fecha_limite=date(2025, 1, 1),
+        fecha_desde=date(2021, 1, 1),
+        delay_articulo=0, delay_pagina=0,
+    )
+    list(scraper.scrape())
+
+    url = responses_lib.calls[0].request.url
+    assert "after=2021-01-01" in url
+    assert scraper.piso == date(2021, 1, 1)
+
+
 @pytest.mark.integration
 @responses_lib.activate
 def test_integracion_guardar_y_deduplicar(db_session):

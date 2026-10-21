@@ -1,6 +1,7 @@
 import json
 from datetime import date
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import responses as responses_lib
@@ -64,6 +65,77 @@ def test_parsear_articulo(scraper, articulo_html):
     assert art.titulo
     assert art.fecha == date(2026, 4, 6)
     assert art.fuente == "pregon"
+
+
+@responses_lib.activate
+def test_backfill_no_corta_con_primera_pagina_conocida(articulo_html):
+    """En backfill, que la primera página ya esté en la DB no significa que no
+    haya histórico más abajo: hay que seguir paginando por el AJAX."""
+    old_url = "https://www.pregon.com.ar/nota/12345/"
+    listado = f'<h4 class="titulo"><a href="{_ARTICLE_URL}">Reciente</a></h4>'
+    ajax_con_nota = json.dumps({
+        "nota": f'<h4 class="titulo"><a href="{old_url}">Vieja</a></h4>',
+        "contenidos": [12345],
+    })
+    ajax_vacio = json.dumps({"nota": "", "contenidos": []})
+    responses_lib.add(responses_lib.GET, BASE_URL, body=listado, status=200)
+    responses_lib.add(
+        responses_lib.POST, AJAX_URL, body=ajax_con_nota, status=200,
+        content_type="application/json",
+    )
+    responses_lib.add(
+        responses_lib.POST, AJAX_URL, body=ajax_vacio, status=200,
+        content_type="application/json",
+    )
+    responses_lib.add(responses_lib.GET, old_url, body=articulo_html, status=200)
+
+    repo = MagicMock()
+    repo.existe.side_effect = lambda u: u == _ARTICLE_URL  # solo la reciente es conocida
+
+    scraper = PregonScraper(
+        fecha_limite=date(2025, 1, 1),
+        fecha_desde=date(2021, 1, 1),
+        delay_articulo=0, delay_pagina=0,
+    )
+    articulos = list(scraper.scrape(repo=repo))
+
+    assert [a.url for a in articulos] == [old_url]
+    assert any(str(c.request.url) == AJAX_URL for c in responses_lib.calls)
+
+
+@responses_lib.activate
+def test_respuesta_no_json_corta_sin_abortar():
+    listado = f'<h4 class="titulo"><a href="{_ARTICLE_URL}">Reciente</a></h4>'
+    responses_lib.add(responses_lib.GET, BASE_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, AJAX_URL, body="<html>rate limit</html>", status=200)
+
+    repo = MagicMock()
+    repo.existe.return_value = True  # la primera página ya es conocida
+
+    scraper = PregonScraper(
+        fecha_limite=date(2025, 1, 1),
+        fecha_desde=date(2021, 1, 1),
+        delay_articulo=0, delay_pagina=0,
+    )
+    # No debe levantar excepción: corta la corrida y deja que el runner commitee.
+    list(scraper.scrape(repo=repo))
+
+
+@responses_lib.activate
+def test_http_400_corta_sin_abortar():
+    listado = f'<h4 class="titulo"><a href="{_ARTICLE_URL}">Reciente</a></h4>'
+    responses_lib.add(responses_lib.GET, BASE_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, AJAX_URL, body="bad request", status=400)
+
+    repo = MagicMock()
+    repo.existe.return_value = True
+
+    scraper = PregonScraper(
+        fecha_limite=date(2025, 1, 1),
+        fecha_desde=date(2021, 1, 1),
+        delay_articulo=0, delay_pagina=0,
+    )
+    list(scraper.scrape(repo=repo))  # no debe propagar HTTPError
 
 
 @pytest.mark.integration

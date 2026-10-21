@@ -18,6 +18,8 @@ def _mock_scraper(fuente: str, articulos: list[RawArticle], raises: Exception | 
     scraper = MagicMock()
     scraper.fuente = fuente
     scraper.fecha_limite = LIMITE
+    scraper.piso = LIMITE
+    scraper.fecha_hasta = None
     if raises:
         scraper.scrape.side_effect = raises
     else:
@@ -88,12 +90,43 @@ def test_articulo_fecha_fuera_de_rango(patched_repo):
     repo.guardar.assert_not_called()
 
 
+def test_articulo_fuera_de_ventana_superior(patched_repo):
+    repo = patched_repo(_mock_repo([]))
+    articulo = _raw(fecha=date(2022, 1, 1))
+    scraper = _mock_scraper("s", [articulo])
+    scraper.fecha_hasta = date(2021, 12, 31)
+    runner = ScraperRunner([scraper], _session_factory)
+    [stats] = runner.run()
+    assert stats.invalidas == 1
+    repo.guardar.assert_not_called()
+
+
+def test_articulo_dentro_de_ventana_historica(patched_repo):
+    patched_repo(_mock_repo([GuardarResult.GUARDADA]))
+    articulo = _raw(fecha=date(2021, 6, 1))
+    scraper = _mock_scraper("s", [articulo])
+    scraper.piso = date(2021, 1, 1)
+    runner = ScraperRunner([scraper], _session_factory)
+    [stats] = runner.run()
+    assert stats.guardadas == 1
+    assert stats.invalidas == 0
+
+
 def test_suma_total_igual_a_procesados(patched_repo):
     patched_repo(_mock_repo([GuardarResult.GUARDADA, GuardarResult.DUPLICADA, GuardarResult.INVALIDA]))
     articulos = [_raw(url=f"http://x.com/{i}") for i in range(3)]
     runner = ScraperRunner([_mock_scraper("s", articulos)], _session_factory)
     [stats] = runner.run()
     assert stats.guardadas + stats.duplicadas + stats.invalidas == 3
+
+
+def test_commit_periodico_durante_scrape(patched_repo, monkeypatch):
+    monkeypatch.setattr("femiscraper.scrapers.runner._COMMIT_CADA", 2)
+    repo = patched_repo(_mock_repo([GuardarResult.GUARDADA] * 3))
+    articulos = [_raw(url=f"http://x.com/{i}") for i in range(3)]
+    runner = ScraperRunner([_mock_scraper("s", articulos)], _session_factory)
+    runner.run()
+    assert repo.commit.called  # se persistió sin esperar al final
 
 
 def test_fallo_scraper_no_detiene_otros(patched_repo):

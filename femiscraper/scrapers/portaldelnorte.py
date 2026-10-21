@@ -97,13 +97,13 @@ class PortalDelNorteScraper(BaseScraper):
             parar = False
             for url in urls:
                 fecha = self._fecha_desde_url(url)
-                if fecha is not None and fecha < self.fecha_limite:
+                if fecha is not None and fecha < self.piso:
                     parar = True
                     break
                 if repo is not None and repo.existe(url):
                     continue
                 html = self._get(url)
-                fecha_final = fecha or self.fecha_limite
+                fecha_final = fecha or self.piso
                 art = self._parsear_articulo(url, html, fecha_final)
                 yield art
 

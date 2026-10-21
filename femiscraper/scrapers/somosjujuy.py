@@ -12,8 +12,13 @@ if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
 
 POLICIALES_URL = "https://www.somosjujuy.com.ar/policiales/"
+SITEMAP_INDEX = "https://www.somosjujuy.com.ar/sitemap.xml"
 
 _RE_ARTICULO = re.compile(r"-n\d+$")
+_RE_LOC = re.compile(r"<loc>(.*?)</loc>")
+_RE_SUBMAP = re.compile(
+    r"<loc>(https://www\.somosjujuy\.com\.ar/sitemapNoticias(\d{4})(\d{2})\.xml)</loc>"
+)
 
 
 class SomosJujuyScraper(BaseScraper):
@@ -83,7 +88,45 @@ class SomosJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _sub_sitemaps(self) -> list[tuple[int, int, str]]:
+        xml = self._get(SITEMAP_INDEX)
+        lo = (self.fecha_desde.year, self.fecha_desde.month)
+        hi = self.fecha_hasta or date.today()
+        hi = (hi.year, hi.month)
+        subs = [
+            (int(m.group(2)), int(m.group(3)), m.group(1))
+            for m in _RE_SUBMAP.finditer(xml)
+            if lo <= (int(m.group(2)), int(m.group(3))) <= hi
+        ]
+        return sorted(subs)
+
+    def _scrape_sitemap(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
+        for _anio, _mes, url_sub in self._sub_sitemaps():
+            resp = self._get_optional(url_sub)
+            if resp is None:
+                continue  # mes sin sub-sitemap: no corta la corrida
+            hrefs = [
+                loc
+                for loc in _RE_LOC.findall(resp.text)
+                if "/policiales/" in loc and _RE_ARTICULO.search(loc)
+            ]
+            for href in dict.fromkeys(hrefs):
+                if repo is not None and repo.existe(href):
+                    continue
+                articulo = self._parse_articulo(self._get(href), href)
+                if articulo is None:
+                    continue
+                if articulo.fecha < self.piso:
+                    continue
+                if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
+                    continue
+                yield articulo
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        if self.fecha_desde is not None:
+            yield from self._scrape_sitemap(repo)
+            return
+
         pagina = 1
         last_links: list[str] = []
         while True:
@@ -105,7 +148,7 @@ class SomosJujuyScraper(BaseScraper):
                 articulo = self._parse_articulo(art_html, href)
                 if articulo is None:
                     continue
-                if articulo.fecha < self.fecha_limite:
+                if articulo.fecha < self.piso:
                     stop = True
                     break
                 yield articulo

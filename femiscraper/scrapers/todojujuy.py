@@ -1,3 +1,4 @@
+import gzip
 import re
 import time
 from datetime import date
@@ -12,7 +13,13 @@ if TYPE_CHECKING:
 
 BASE_URL = "https://www.todojujuy.com"
 SECCION_URL = f"{BASE_URL}/policiales"
+SITEMAP_INDEX = f"{BASE_URL}/sitemap/news-full/sitemap-index.xml"
 MAX_PAGINAS = 200
+
+_RE_LOC = re.compile(r"<loc>(.*?)</loc>")
+_RE_SUBMAP = re.compile(
+    r"<loc>(https://www\.todojujuy\.com/sitemap/news-full/sitemap-(\d{4})(\d{2})\.xml\.gz)</loc>"
+)
 
 _MESES = {
     "enero": 1, "febrero": 2, "marzo": 3, "abril": 4,
@@ -94,7 +101,45 @@ class TodoJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _sub_sitemaps(self) -> list[tuple[int, int, str]]:
+        xml = self._get(SITEMAP_INDEX)
+        lo = (self.fecha_desde.year, self.fecha_desde.month)
+        hi = self.fecha_hasta or date.today()
+        hi = (hi.year, hi.month)
+        subs = [
+            (int(m.group(2)), int(m.group(3)), m.group(1))
+            for m in _RE_SUBMAP.finditer(xml)
+            if lo <= (int(m.group(2)), int(m.group(3))) <= hi
+        ]
+        return sorted(subs)
+
+    def _scrape_sitemap(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
+        for _anio, _mes, url_sub in self._sub_sitemaps():
+            resp = self._get_optional(url_sub)
+            if resp is None:
+                continue  # mes sin sub-sitemap: no corta la corrida
+            try:
+                xml = gzip.decompress(resp.content).decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            urls = [loc for loc in _RE_LOC.findall(xml) if "/policiales/" in loc]
+            for url_art in dict.fromkeys(urls):
+                if repo is not None and repo.existe(url_art):
+                    continue
+                articulo = self._parsear_articulo(url_art, self._get(url_art))
+                if articulo is None:
+                    continue
+                if articulo.fecha < self.piso:
+                    continue
+                if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
+                    continue
+                yield articulo
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        if self.fecha_desde is not None:
+            yield from self._scrape_sitemap(repo)
+            return
+
         for pagina in range(MAX_PAGINAS):
             html_listado = self._get(self._url_pagina(pagina))
             urls = self._links_listado(html_listado)
@@ -113,7 +158,7 @@ class TodoJujuyScraper(BaseScraper):
 
                 if articulo is None:
                     continue
-                if articulo.fecha < self.fecha_limite:
+                if articulo.fecha < self.piso:
                     parar = True
                     break
 

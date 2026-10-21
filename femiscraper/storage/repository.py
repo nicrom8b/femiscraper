@@ -30,6 +30,10 @@ class NoticiaRepository:
             select(Noticia.id).where(Noticia.url == url)
         ).scalar_one_or_none() is not None
 
+    def commit(self) -> None:
+        """Persiste lo acumulado. Usado por el runner para no perder corridas largas."""
+        self._session.commit()
+
     def guardar(self, articulo: object) -> tuple[GuardarResult, Noticia | None]:
         if self.existe(articulo.url):
             return GuardarResult.DUPLICADA, None

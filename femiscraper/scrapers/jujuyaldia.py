@@ -125,7 +125,7 @@ class JujuyAlDiaScraper(BaseScraper):
                 "page": pagina,
                 "orderby": "date",
                 "order": "desc",
-                "after": f"{self.fecha_limite.isoformat()}T00:00:00",
+                "after": f"{self.piso.isoformat()}T00:00:00",
                 "_fields": "id,date,link,title,content",
             }
             try:
@@ -150,7 +150,7 @@ class JujuyAlDiaScraper(BaseScraper):
                 art = self._articulo_desde_api(post)
                 if art is None:
                     continue
-                if art.fecha < self.fecha_limite:
+                if art.fecha < self.piso:
                     return
                 yield art
 

@@ -18,6 +18,39 @@ que cubría el sondeo del histórico desde 2026-01-01.
 
 ---
 
+## Resultado real del backfill (2026-10-21)
+
+El backfill se ejecutó con meta **2021-01-01** (no 2020) y ventana
+`scrape --desde 2021-01-01`. El corpus pasó de **5.247 a 19.651 noticias**
+(+14.404). Lo alcanzado por fuente:
+
+| Medio | Alcanzado | Techo real / motivo |
+|---|---|---|
+| `somosjujuy` | **2021-01-01** | 2018-02 (sub-sitemaps); se cortó en la meta |
+| `jujuyaldia` | **2021-01-01** | 2010-12 (WP API); se cortó en la meta |
+| `todojujuy` | **2021-01-01** | 2012-01 (sub-sitemaps); se cortó en la meta |
+| `elsubmarino` | **2021-01-03** | 2018 (tags); se cortó en la meta |
+| `jujuynoticias` | **2021-10-29** | el sitio no archiva antes de esa fecha |
+| `pregon` | 2025-06-01 | el AJAX se estanca y luego responde HTTP 400 |
+| `portaldelnorte` | 2023-08-23 | el medio no expone notas anteriores |
+| `eltribuno` | 2026-03-09 | solo frontend reciente |
+| `jujuyalmomento` | 2026-05-06 | solo frontend reciente |
+| `quepasajujuy` | 2026-05-02 | solo frontend reciente |
+
+Notas de implementación:
+
+- `somosjujuy` y `todojujuy` requirieron el modo de descubrimiento por
+  sub-sitemap mensual (no existía).
+- `jujuyaldia` funcionó con `requests` a pesar del 403 de Cloudflare a `curl`
+  (el WAF distingue por stack del cliente).
+- `pregon` necesitó que la corrida no cortara por "página conocida" y que el
+  AJAX fallara de forma graceful.
+- Los 5.247 registros previos ya estaban clasificados; las 14.404 nuevas
+  pasaron por `classify` y `embed`, y la capa 2 quedó sin pendientes.
+- Detalle operativo y decisiones: `openspec/changes/backfill-historico/`.
+
+---
+
 ## ✅ Medios que SÍ pueden llegar a 2020
 
 | Medio | Vía técnica | Profundidad confirmada | Esfuerzo |

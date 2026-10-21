@@ -84,7 +84,7 @@ class JujuyNoticiasScraper(BaseScraper):
                 url = post["link"]
                 fecha = date.fromisoformat(post["date"][:10])
 
-                if fecha < self.fecha_limite:
+                if fecha < self.piso:
                     parar = True
                     break
 

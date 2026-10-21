@@ -93,7 +93,7 @@ class ElSubmarinoScraper(BaseScraper):
 
                 stop = False
                 for url, fecha_listado in items:
-                    if fecha_listado is not None and fecha_listado < self.fecha_limite:
+                    if fecha_listado is not None and fecha_listado < self.piso:
                         stop = True
                         break
                     if url in seen:
@@ -103,7 +103,7 @@ class ElSubmarinoScraper(BaseScraper):
                         continue
                     art_html = self._get(url)
                     fecha_final = fecha_listado or date.today()
-                    if fecha_final < self.fecha_limite:
+                    if fecha_final < self.piso:
                         stop = True
                         break
                     yield self._parsear_articulo(url, art_html, fecha_final)

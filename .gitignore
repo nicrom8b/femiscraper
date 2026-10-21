@@ -1,4 +1,5 @@
 .env
+.env.bak.*
 *.db
 *.sqlite
 __pycache__/
@@ -11,6 +12,7 @@ __pycache__/
 data/snapshots/
 dataset_labels.csv
 dataset_labels_binario.csv
+dataset_labels_binario_2021_2024.csv
 notebooks/cache/
 backups/
 models/*.joblib

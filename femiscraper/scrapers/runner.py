@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
 
+# Cada cuántos artículos persistir durante un scrape. Sin esto, un error al final
+# de una corrida larga (backfill) perdería todo lo recorrido por el rollback.
+_COMMIT_CADA = 200
+
 
 @dataclass
 class ScrapeStats:
@@ -80,10 +84,11 @@ class ScraperRunner:
         repo: NoticiaRepository,
         stats: ScrapeStats,
     ) -> None:
+        procesados = 0
         for raw in scraper.scrape(repo=repo):
             raw.contenido = clean_text(raw.contenido)
             raw.titulo = clean_text(raw.titulo)
-            fecha = normalize_date(raw.fecha, scraper.fecha_limite)
+            fecha = normalize_date(raw.fecha, scraper.piso, scraper.fecha_hasta)
             if fecha is None:
                 stats.invalidas += 1
                 continue
@@ -95,3 +100,6 @@ class ScraperRunner:
                 stats.duplicadas += 1
             else:
                 stats.invalidas += 1
+            procesados += 1
+            if procesados % _COMMIT_CADA == 0:
+                repo.commit()

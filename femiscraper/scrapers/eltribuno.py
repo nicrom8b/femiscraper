@@ -95,7 +95,7 @@ class ElTribunoScraper(BaseScraper):
                 if fecha is None:
                     continue
                 tuvo_fecha_valida = True
-                if fecha < self.fecha_limite:
+                if fecha < self.piso:
                     return
                 if repo is not None and repo.existe(url):
                     continue

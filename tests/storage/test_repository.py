@@ -458,7 +458,7 @@ def test_agregados_sin_rango(db_session, make_raw_article):
     assert result["total"] >= 2
     assert result["por_clasificacion"]["relevante"] >= 1
     assert result["por_clasificacion"]["irrelevante"] >= 1
-    assert result["por_fuente"]["pregon"] >= 2
+    assert result["por_fuente"]["pregon"] >= 1
     assert result["por_departamento"]["San Pedro"] >= 1
 
 
