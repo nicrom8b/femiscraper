@@ -536,26 +536,26 @@ pooling (`docs/eval_retrieval.md`):
 Firmas tomadas de `server.py`; modelos de respuesta de `mcp_server/schemas.py`.
 
 Todas las tools que devuelven noticias usan `NoticiaSnippet`: `id`, `titulo`, `fuente`, `fecha`,
-`url`, `clasificacion` y `snippet` (primeros 500 caracteres del contenido).
+`url`, `clasificacion`, `tipo_caso`, `requiere_revision` (NULL → `false`) y `snippet` (primeros 500
+caracteres del contenido; 200 en `listar_por_filtros`). Cada tool tiene descripción (docstring):
+cuándo usarla, cómo enumerar un período y que devuelve notas, no casos.
 
 | Tool | Parámetros (tipo, default) | Backend | Respuesta |
 |---|---|---|---|
-| `buscar_noticias` | `query: str` (obligatorio, no vacío); `top_k: int = 5`; `clasificacion: list[str] \| None`; `fuente: list[str] \| None`; `fecha_desde: date \| None`; `fecha_hasta: date \| None` | `Retriever` (similitud coseno) | `BusquedaResult`: `query`, `embedder_model`, `duracion_ms`, `n_resultados`, `docs` (snippets + `rank`, `distancia`) |
+| `buscar_noticias` | `query: str` (obligatorio, no vacío); `top_k: int = 5` (1–100); `clasificacion: list[str] \| None`; `fuente: list[str] \| None`; `fecha_desde: date \| None`; `fecha_hasta: date \| None`; `tipo_caso: list[str] \| None` | `Retriever` (similitud coseno, `top_k` por llamada) | `BusquedaResult`: `query`, `embedder_model`, `duracion_ms`, `n_resultados`, `docs` (snippets + `rank`, `distancia`) |
 | `consultar_caso` | `id: int` (id de **noticia**) | `obtener_por_id` | `NoticiaCompleta`: snippet + `contenido`, `departamento`, `score_clasificacion`, `victimas`, `agresores`, `lugares` |
 | `estadisticas` | `fecha_desde: date \| None`; `fecha_hasta: date \| None` | `agregados` | `EstadisticasOut`: `total`, `por_clasificacion`, `por_fuente`, `por_departamento` (cuenta notas de toda la tabla) |
-| `listar_por_filtros` | `fuente: str \| None`; `departamento: str \| None`; `fecha_desde`, `fecha_hasta: date \| None`; `clasificacion: list[str] \| None`; `limit: int = 50` | `listar_por_filtros` (orden `fecha DESC`) | `ListaResult`: `total` (= cantidad devuelta), `docs` |
+| `listar_por_filtros` | `fuente: str \| None`; `departamento: str \| None`; `fecha_desde`, `fecha_hasta: date \| None`; `clasificacion: list[str] \| None`; `tipo_caso: list[str] \| None`; `limit: int = 50` (1–200); `offset: int = 0` | `contar_por_filtros` + `listar_por_filtros` (orden `fecha DESC, id DESC`) | `ListaPaginadaResult`: `total` (conteo real), `offset`, `n_resultados`, `hay_mas`, `docs` |
 | `buscar_texto` | `termino: str` (obligatorio, no vacío); `limit: int = 20` | `buscar_texto` (`ILIKE` en título o contenido, sin orden explícito) | `ListaResult` |
 
-Lo que el MCP **no** expone hoy (verificado en código y con una llamada a `consultar_caso` en
-producción): `tipo_caso`, `requiere_revision`, `score_tipo_caso` ni los campos UFEM (`vinculo`,
-`modalidad`, `estado_judicial`, etc.). Las notas con `tipo_caso` se calculan y persisten, pero no
-llegan al chatbot. Lo propone `openspec/changes/exponer-tipo-caso-mcp`.
+El filtro `tipo_caso` acepta `femicidio`, `tentativa` y `contexto` (no `no_aplica`) y suma las
+abstenciones de la capa 2 (`tipo_caso` NULL, `requiere_revision` true, relevantes). Desplegado el
+2026-10-25 (`exponer-tipo-caso-mcp`). El MCP **no** expone `score_tipo_caso` ni los campos UFEM
+(`vinculo`, `modalidad`, `estado_judicial`, etc.), ni agregados por `tipo_caso` en `estadisticas`
+(contarían notas, no casos; bloqueado por `add-caso-entity`).
 
 Otras observaciones del código:
 
-- `buscar_noticias` no valida `top_k` contra el rango 1–100 (asigna `_top_k` directamente) y
-  modifica el `Retriever` compartido durante la llamada: con llamadas concurrentes, una puede usar
-  el `top_k` de otra.
 - `buscar_texto` y `listar_por_filtros` sin filtro de clasificación incluyen notas `irrelevante`.
 
 ### 9.3 Consumidores
@@ -662,7 +662,7 @@ el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el p
 | Contenedor | Estado | Imagen construida | Notas |
 |---|---|---|---|
 | `femiscraper-postgres-1` | Up, healthy | — | `127.0.0.1:5432` |
-| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-10-12 | Contenedor recreado el 2026-10-12 (antes: imagen del 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
+| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-10-25 | Recreado el 2026-10-25 con `exponer-tipo-caso-mcp` (antes: 2026-10-12, y antes 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
 | `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
 | `ingest-job` (efímero) | — | 2026-09-08 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
 

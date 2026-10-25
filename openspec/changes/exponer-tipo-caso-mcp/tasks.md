@@ -30,19 +30,19 @@
 
 ## 5. Deploy (requiere OK de Jorge: excepción al congelamiento hasta el 13/11)
 
-- [ ] 5.1 En mordor: `git pull` de la rama, `docker compose build femiscraper-mcp` y recrear el contenedor
-- [ ] 5.2 **Reiniciar `chatbot-api-1`** (si no, "Session not found") y correr `chatbot/e2e/smoke.mjs`
-- [ ] 5.3 `docker builder prune -f` (disco / al 76 %)
-- [ ] 5.4 Verificar con un cliente MCP que `listar_por_filtros` publica `tipo_caso`/`offset` y la descripción nueva
+- [x] 5.1 En mordor: merge de la rama en `main` (que tenía 2 commits locales; merge `777d199`, probado antes en local: 462 passed), `docker compose build femiscraper-mcp` y recrear el contenedor
+- [x] 5.2 **Reiniciar `chatbot-api-1`** (si no, "Session not found") y correr `chatbot/e2e/smoke.mjs`
+- [x] 5.3 `docker builder prune -f` (no liberó nada; disco / de 76 % a 81 %; la caché de 11,4 GB solo se libera con `-a`)
+- [x] 5.4 Verificar con un cliente MCP que `listar_por_filtros` publica `tipo_caso`/`offset` y la descripción nueva
 
 ## 6. Medición
 
-- [ ] 6.1 Re-correr `scripts/evaluar_generacion_chatbot.py` con h1–h4 (`preguntas_historico.json`) y comparar con el "antes" del 2026-10-25 (h2: 62 s, 677 fuentes, ~13 rondas, respuesta con conteo)
-- [ ] 6.2 Re-correr P06 y P07 de la evaluación del 2026-10-12
-- [ ] 6.3 Registrar el antes/después en `docs/` y en esta propuesta
+- [x] 6.1 Re-correr `scripts/evaluar_generacion_chatbot.py` con h1–h4 (`preguntas_historico.json`) y comparar con el "antes" del 2026-10-25 (h2: 62 s, 677 fuentes, ~13 rondas, respuesta con conteo)
+- [x] 6.2 Re-correr P06 y P07 de la evaluación del 2026-10-12 (P07 ya separa el caso de Avellaneda; ver `docs/eval-mcp-tipo-caso-2026-10-25.md`)
+- [x] 6.3 Registrar el antes/después: `docs/eval-mcp-tipo-caso-2026-10-25.md` (h2: 61,5 s → 18,9 s, ~13 → 2 rondas)
 
 ## 7. Cierre
 
 - [ ] 7.1 Proponer en `siempre-vivas/chatbot` la actualización de la skill `fuentes-femiscraper` (ver `design.md`)
-- [ ] 7.2 Actualizar las tablas de tools de `README.md` y `ARCHITECTURE.md` (describen lo desplegado: se cambian después del deploy)
+- [x] 7.2 Actualizar las tablas de tools de `README.md` y `ARCHITECTURE.md` (describen lo desplegado: se cambian después del deploy)
 - [ ] 7.3 Archivar el change y sincronizar el spec `mcp-server` a `openspec/specs/` (hoy solo existe en el archivo de `add-mcp-server`)
