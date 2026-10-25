@@ -127,4 +127,7 @@ corrección al set dorado y medir la proporción de dudosas como indicador.
   (13/11) y requiere el OK de Jorge.
 - **Evaluación:** re-correr `scripts/evaluar_generacion_chatbot.py` con las 4 preguntas del
   histórico (h1–h4) y con P06/P07 de la evaluación del 2026-10-12.
+- **Resultado (desplegado el 2026-10-25):** h2 bajó de 61,5 s y ~13 rondas a 18,9 s y 2 rondas,
+  con las mismas seis víctimas; h1, h3 y h4 sin cambios relevantes. Detalle en
+  `docs/eval-mcp-tipo-caso-2026-10-25.md`.
 - **Sin migración:** `tipo_caso` y `requiere_revision` ya existen en `noticias`.

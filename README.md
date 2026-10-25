@@ -190,14 +190,16 @@ publica solo en `127.0.0.1`).
 
 | Tool | Parámetros | Devuelve |
 |---|---|---|
-| `buscar_noticias` | `query`, `top_k=5`, `clasificacion[]`, `fuente[]`, `fecha_desde`, `fecha_hasta` | Noticias más similares (snippet, `rank`, `distancia`) |
+| `buscar_noticias` | `query`, `top_k=5` (1–100), `clasificacion[]`, `fuente[]`, `fecha_desde`, `fecha_hasta`, `tipo_caso[]` | Noticias más similares (snippet, `rank`, `distancia`) |
 | `consultar_caso` | `id` (de noticia) | Noticia completa con `departamento`, `victimas`, `agresores`, `lugares` |
 | `estadisticas` | `fecha_desde`, `fecha_hasta` | Totales por clasificación, fuente y departamento (cuenta notas) |
-| `listar_por_filtros` | `fuente`, `departamento`, `fecha_desde`, `fecha_hasta`, `clasificacion[]`, `limit=50` | Listado por fecha descendente |
+| `listar_por_filtros` | `fuente`, `departamento`, `fecha_desde`, `fecha_hasta`, `clasificacion[]`, `tipo_caso[]`, `limit=50` (1–200), `offset=0` | Listado por fecha descendente, con `total` real, `hay_mas` y snippet de 200 caracteres |
 | `buscar_texto` | `termino`, `limit=20` | Coincidencia literal en título o contenido |
 
-Hoy las tools **no** devuelven `tipo_caso` ni los campos UFEM (propuesta
-`openspec/changes/exponer-tipo-caso-mcp`). Clientes: `.mcp.json` (Claude Code) y `opencode.json`
+Cada noticia trae `tipo_caso` y `requiere_revision`; `tipo_caso[]` acepta `femicidio`,
+`tentativa` y `contexto` e incluye las abstenciones de la capa 2. Los campos UFEM no se exponen.
+Las tools devuelven **notas, no casos** y lo dicen en su descripción
+(`openspec/changes/exponer-tipo-caso-mcp`). Clientes: `.mcp.json` (Claude Code) y `opencode.json`
 (OpenCode) ya apuntan a `http://localhost:8001/mcp`; más en `docs/mcp-client-config.md` y
 `docs/mcp-chatbot-sv-conexion.md`.
 
