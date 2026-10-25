@@ -11,6 +11,10 @@ class NoticiaSnippet(BaseModel):
     fecha: date
     url: str
     clasificacion: str
+    # Capa 2: femicidio | tentativa | contexto | no_aplica; None si no se
+    # clasificó o si el modelo se abstuvo (entonces requiere_revision=True).
+    tipo_caso: str | None = None
+    requiere_revision: bool = False
     snippet: str
 
     @field_validator("snippet")
@@ -43,6 +47,14 @@ class BusquedaResult(BaseModel):
 
 class ListaResult(BaseModel):
     total: int
+    docs: list[NoticiaSnippet]
+
+
+class ListaPaginadaResult(BaseModel):
+    total: int  # coincidencias en la base, no las devueltas en esta página
+    offset: int
+    n_resultados: int
+    hay_mas: bool
     docs: list[NoticiaSnippet]
 
 

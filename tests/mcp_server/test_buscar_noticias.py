@@ -13,10 +13,11 @@ class FakeRetriever:
         self.docs = docs
         self.calls = []
 
-    def retrieve(self, query, filtros=None):
-        self.calls.append((query, filtros, self._top_k))
+    def retrieve(self, query, filtros=None, top_k=None):
+        top_k = top_k or self._top_k
+        self.calls.append((query, filtros, top_k))
         return RetrievalResult(
-            docs=[RetrievedDoc(noticia=n, distancia=0.1 + i, rank=i + 1) for i, n in enumerate(self.docs[: self._top_k])],
+            docs=[RetrievedDoc(noticia=n, distancia=0.1 + i, rank=i + 1) for i, n in enumerate(self.docs[:top_k])],
             query=query,
             embedder_model="fake-model",
             filtros=filtros,
@@ -76,3 +77,51 @@ def test_buscar_noticias_query_vacio_tool_error(monkeypatch):
 
     with pytest.raises(ToolError, match="query no puede estar vacio"):
         asyncio.run(server.buscar_noticias(""))
+
+
+def test_buscar_noticias_top_k_no_muta_el_retriever(monkeypatch, make_noticia):
+    retriever = FakeRetriever([make_noticia()])
+    monkeypatch.setattr(server.state, "retriever", retriever)
+
+    asyncio.run(server.buscar_noticias("query", top_k=10))
+
+    assert retriever._top_k == 5
+
+
+def test_buscar_noticias_top_k_fuera_de_rango_tool_error(monkeypatch):
+    monkeypatch.setattr(server.state, "retriever", FakeRetriever([]))
+
+    with pytest.raises(ToolError, match="top_k"):
+        asyncio.run(server.buscar_noticias("query", top_k=0))
+
+
+def test_buscar_noticias_tipo_caso_propagado(monkeypatch, make_noticia):
+    retriever = FakeRetriever([make_noticia()])
+    monkeypatch.setattr(server.state, "retriever", retriever)
+
+    asyncio.run(server.buscar_noticias("query", tipo_caso=["femicidio", "tentativa"]))
+
+    assert list(retriever.calls[0][1].tipo_caso) == ["femicidio", "tentativa"]
+
+
+def test_buscar_noticias_tipo_caso_invalido_tool_error(monkeypatch):
+    monkeypatch.setattr(server.state, "retriever", FakeRetriever([]))
+
+    with pytest.raises(ToolError, match="tipos de caso invalidos"):
+        asyncio.run(server.buscar_noticias("query", tipo_caso=["homicidio"]))
+
+
+def test_buscar_noticias_docs_exponen_tipo_caso_y_revision(monkeypatch, make_noticia):
+    docs = [
+        make_noticia(id=1, tipo_caso="femicidio", requiere_revision=True),
+        # Etiquetas manuales: requiere_revision NULL en la base.
+        make_noticia(id=2, tipo_caso="tentativa", requiere_revision=None),
+    ]
+    monkeypatch.setattr(server.state, "retriever", FakeRetriever(docs))
+
+    result = asyncio.run(server.buscar_noticias("query"))
+
+    assert [(d.tipo_caso, d.requiere_revision) for d in result.docs] == [
+        ("femicidio", True),
+        ("tentativa", False),
+    ]

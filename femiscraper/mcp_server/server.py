@@ -18,12 +18,14 @@ from femiscraper.mcp_server.deps import build_retriever, get_session_factory
 from femiscraper.mcp_server.schemas import (
     BusquedaResult,
     EstadisticasOut,
+    ListaPaginadaResult,
     ListaResult,
     NoticiaCompleta,
     NoticiaSnippet,
     NoticiaSnippetRanked,
 )
-from femiscraper.rag.filters import CLASIFICACIONES_VALIDAS, RAGFilters
+from femiscraper.rag.filters import CLASIFICACIONES_VALIDAS, RAGFilters, validar_tipo_caso
+from femiscraper.rag.retriever import validar_top_k
 from femiscraper.storage.repository import NoticiaRepository
 
 
@@ -57,11 +59,17 @@ mcp = FastMCP(
 )
 
 
-def _snippet(noticia) -> str:
-    return (noticia.contenido or noticia.titulo or "")[:500]
+# En un listado el agente enumera decenas de notas: alcanza con el arranque de
+# cada una para identificar el hecho; el detalle va por consultar_caso.
+SNIPPET_LISTADO = 200
+MAX_LIMIT_LISTADO = 200
 
 
-def _map_snippet(noticia) -> NoticiaSnippet:
+def _snippet(noticia, max_chars: int = 500) -> str:
+    return (noticia.contenido or noticia.titulo or "")[:max_chars]
+
+
+def _map_snippet(noticia, max_chars: int = 500) -> NoticiaSnippet:
     return NoticiaSnippet(
         id=noticia.id,
         titulo=noticia.titulo,
@@ -69,7 +77,10 @@ def _map_snippet(noticia) -> NoticiaSnippet:
         fecha=noticia.fecha,
         url=noticia.url,
         clasificacion=noticia.clasificacion,
-        snippet=_snippet(noticia),
+        tipo_caso=noticia.tipo_caso,
+        # NULL en las etiquetas manuales: no están en duda.
+        requiere_revision=bool(noticia.requiere_revision),
+        snippet=_snippet(noticia, max_chars),
     )
 
 
@@ -101,24 +112,43 @@ async def buscar_noticias(
     fuente: list[str] | None = None,
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
+    tipo_caso: list[str] | None = None,
 ) -> BusquedaResult:
+    """Búsqueda semántica: las `top_k` noticias más parecidas a `query`, por significado.
+
+    Sirve para un caso puntual (nombre de la víctima, lugar, hecho) o un tema.
+    NO sirve para enumerar todos los casos de un período: devuelve solo las
+    `top_k` más parecidas (máximo 100) y no dice cuántas más hay. Para eso usá
+    `listar_por_filtros` con `tipo_caso` y fechas.
+
+    Filtros opcionales: `clasificacion` (relevante, irrelevante, sin_clasificar),
+    `fuente` (medios), `fecha_desde`/`fecha_hasta` (AAAA-MM-DD) y `tipo_caso`:
+    - femicidio: la nota trata un femicidio consumado.
+    - tentativa: intento de femicidio, la víctima sobrevivió.
+    - contexto: violencia de género sin muerte ni intento (marchas, juicios de
+      otras provincias, políticas, estadísticas).
+    Para preguntas sobre casos usá `tipo_caso: ["femicidio", "tentativa"]`. Sin
+    `tipo_caso` no se filtra por tipo.
+
+    Cada resultado es una nota periodística, no un caso: el mismo hecho aparece
+    en varias notas. `requiere_revision: true` marca una clasificación dudosa
+    (presentala como "posible femicidio, en revisión"); `tipo_caso: null` con
+    `requiere_revision: true` es una nota que el modelo no pudo clasificar.
+    """
     try:
         if not query or not query.strip():
             raise ValueError("query no puede estar vacio")
         if state.retriever is None:
             raise ToolError("servidor inicializando")
+        validar_top_k(top_k)
         filtros = RAGFilters(
             clasificacion=clasificacion,
             fuente=fuente,
             fecha_desde=fecha_desde,
             fecha_hasta=fecha_hasta,
+            tipo_caso=tipo_caso,
         )
-        original_top_k = state.retriever._top_k
-        state.retriever._top_k = top_k
-        try:
-            result = await asyncio.to_thread(state.retriever.retrieve, query, filtros)
-        finally:
-            state.retriever._top_k = original_top_k
+        result = await asyncio.to_thread(state.retriever.retrieve, query, filtros, top_k)
         docs = [
             NoticiaSnippetRanked(
                 **_map_snippet(doc.noticia).model_dump(),
@@ -142,6 +172,12 @@ async def buscar_noticias(
 
 @mcp.tool()
 async def consultar_caso(id: int) -> NoticiaCompleta:
+    """Detalle de una noticia por su `id` (el que devuelven las otras tools).
+
+    Trae el texto completo y lo extraído de la nota: departamento, víctimas,
+    agresores y lugares (pueden venir vacíos). Usala para profundizar en una
+    nota puntual después de una búsqueda o un listado.
+    """
     try:
         with state.session_factory() as session:
             repo = NoticiaRepository(session)
@@ -168,6 +204,13 @@ async def estadisticas(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
 ) -> EstadisticasOut:
+    """Cantidad de noticias del corpus por clasificación, fuente y departamento.
+
+    Cuenta notas, no casos: un mismo femicidio suele tener muchas notas, así
+    que estos números NO son cantidades de femicidios ni de víctimas. Usala para
+    describir el corpus (cobertura por medio o por período), nunca para
+    responder "cuántos femicidios hubo".
+    """
     try:
         with state.session_factory() as session:
             repo = NoticiaRepository(session)
@@ -188,31 +231,76 @@ async def listar_por_filtros(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     clasificacion: list[str] | None = None,
+    tipo_caso: list[str] | None = None,
     limit: int = 50,
-) -> ListaResult:
+    offset: int = 0,
+) -> ListaPaginadaResult:
+    """Lista noticias por metadatos, de la más reciente a la más vieja.
+
+    Es la tool para enumerar los casos de un período: por ejemplo, femicidios
+    de 2022 → `tipo_caso=["femicidio"], fecha_desde="2022-01-01",
+    fecha_hasta="2022-12-31", limit=200`. Una o dos llamadas alcanzan; no
+    partas el período en meses.
+
+    `total` es la cantidad de notas que cumplen los filtros en todo el corpus y
+    `hay_mas: true` indica que quedan más: pedilas con `offset` (= offset +
+    n_resultados). Con `hay_mas: false` el listado está completo.
+
+    `tipo_caso` (femicidio, tentativa, contexto) incluye también las notas que
+    el modelo no pudo clasificar (`tipo_caso: null`, `requiere_revision: true`):
+    son posibles casos en revisión. `requiere_revision: true` en cualquier nota
+    marca una clasificación dudosa. `departamento` es exacto y falta en la
+    mayoría de las notas: no lo uses para preguntas sobre toda la provincia.
+    `fuente` es un medio; `clasificacion`: relevante, irrelevante, sin_clasificar.
+
+    Son notas, no casos: el mismo hecho aparece en varias notas y en varios
+    medios. Agrupalas por víctima y fecha antes de responder, y no conviertas
+    `total` en una cantidad de femicidios. `limit` va de 1 a 200; el snippet
+    trae solo el comienzo de la nota (el texto completo, con `consultar_caso`).
+    """
     try:
         if clasificacion is not None:
             invalidas = set(clasificacion) - CLASIFICACIONES_VALIDAS
             if invalidas:
                 raise ValueError(f"clasificaciones invalidas: {invalidas}")
+        if tipo_caso is not None:
+            validar_tipo_caso(tipo_caso)
+        if not (1 <= limit <= MAX_LIMIT_LISTADO):
+            raise ValueError(f"limit debe estar en [1, {MAX_LIMIT_LISTADO}], recibido: {limit}")
+        if offset < 0:
+            raise ValueError(f"offset no puede ser negativo, recibido: {offset}")
+        filtros = dict(
+            fuente=fuente,
+            departamento=departamento,
+            fecha_desde=fecha_desde,
+            fecha_hasta=fecha_hasta,
+            clasificacion=clasificacion,
+            tipo_caso=tipo_caso,
+        )
         with state.session_factory() as session:
             repo = NoticiaRepository(session)
-            noticias = repo.listar_por_filtros(
-                fuente=fuente,
-                departamento=departamento,
-                fecha_desde=fecha_desde,
-                fecha_hasta=fecha_hasta,
-                clasificacion=clasificacion,
-                limit=limit,
-            )
-            docs = [_map_snippet(n) for n in noticias]
-        return ListaResult(total=len(docs), docs=docs)
+            total = repo.contar_por_filtros(**filtros)
+            noticias = repo.listar_por_filtros(**filtros, limit=limit, offset=offset)
+            docs = [_map_snippet(n, SNIPPET_LISTADO) for n in noticias]
+        return ListaPaginadaResult(
+            total=total,
+            offset=offset,
+            n_resultados=len(docs),
+            hay_mas=offset + len(docs) < total,
+            docs=docs,
+        )
     except (ValueError, SQLAlchemyError) as exc:
         raise _tool_error(exc) from exc
 
 
 @mcp.tool()
 async def buscar_texto(termino: str, limit: int = 20) -> ListaResult:
+    """Búsqueda literal de `termino` en el título y el texto de las noticias.
+
+    Útil para nombres propios o expresiones exactas (por ejemplo, el nombre de
+    una víctima) que la búsqueda semántica puede no priorizar. Devuelve hasta
+    `limit` notas, sin orden de relevancia.
+    """
     try:
         if not termino or not termino.strip():
             raise ValueError("termino no puede estar vacío")

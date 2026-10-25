@@ -33,3 +33,13 @@ def test_ragfilters_es_frozen():
     f = RAGFilters(fuente=["pregon"])
     with pytest.raises(Exception):
         f.fuente = ["otro"]
+
+
+def test_tipo_caso_invalido_lanza_error():
+    with pytest.raises(ValueError, match="tipos de caso invalidos"):
+        RAGFilters(tipo_caso=["femicidio", "no_aplica"])
+
+
+def test_to_repo_dict_incluye_tipo_caso():
+    f = RAGFilters(tipo_caso=["femicidio", "tentativa"])
+    assert f.to_repo_dict() == {"tipo_caso": ["femicidio", "tentativa"]}
