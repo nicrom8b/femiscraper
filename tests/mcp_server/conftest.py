@@ -17,6 +17,8 @@ def make_noticia():
             "clasificacion": "relevante",
             "departamento": "San Pedro",
             "score_clasificacion": 0.95,
+            "tipo_caso": "femicidio",
+            "requiere_revision": False,
             "victimas": [{"nombre": "A"}],
             "agresores": [{"nombre": "B"}],
             "lugares": [{"nombre": "San Pedro"}],

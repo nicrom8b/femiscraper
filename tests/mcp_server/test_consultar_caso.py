@@ -57,3 +57,20 @@ def test_consultar_caso_mapea_jsonb(monkeypatch, make_noticia):
     assert result.victimas == [{"v": 1}]
     assert result.agresores == [{"a": 2}]
     assert result.lugares == [{"l": 3}]
+
+
+def test_consultar_caso_expone_tipo_caso_y_revision(monkeypatch, make_noticia):
+    class FakeRepo:
+        def __init__(self, session):
+            pass
+
+        def obtener_por_id(self, id):
+            return make_noticia(id=id, tipo_caso=None, requiere_revision=True)
+
+    monkeypatch.setattr(server.state, "session_factory", fake_session_factory)
+    monkeypatch.setattr(server, "NoticiaRepository", FakeRepo)
+
+    result = asyncio.run(server.consultar_caso(5))
+
+    assert result.tipo_caso is None
+    assert result.requiere_revision is True

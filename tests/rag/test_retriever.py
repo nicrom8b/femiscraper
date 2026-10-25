@@ -178,3 +178,24 @@ def test_logs_no_exponen_embedding_ni_contenido(caplog):
     all_msgs = " ".join(rec.getMessage() for rec in caplog.records)
     assert "contenido secreto" not in all_msgs
     assert str([0.1] * 768) not in all_msgs
+
+
+# ---------------------------------------------------------------------------
+# top_k por llamada (sin mutar el estado compartido del singleton)
+# ---------------------------------------------------------------------------
+
+def test_top_k_por_llamada_no_muta_el_default():
+    repo = _make_repo([])
+    r = Retriever(_make_embedder(), repo, top_k=5)
+
+    r.retrieve("query", top_k=12)
+
+    assert repo.buscar_por_similitud.call_args[1]["top_k"] == 12
+    r.retrieve("query")
+    assert repo.buscar_por_similitud.call_args[1]["top_k"] == 5
+
+
+def test_top_k_por_llamada_fuera_de_rango_lanza_error():
+    r = Retriever(_make_embedder(), _make_repo([]))
+    with pytest.raises(ValueError, match=r"\[1.*100\]"):
+        r.retrieve("query", top_k=MAX_TOP_K + 1)

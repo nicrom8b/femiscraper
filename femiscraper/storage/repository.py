@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -151,6 +151,8 @@ class NoticiaRepository:
                 stmt = stmt.where(Noticia.fecha >= filtros["fecha_desde"])
             if "fecha_hasta" in filtros:
                 stmt = stmt.where(Noticia.fecha <= filtros["fecha_hasta"])
+            if "tipo_caso" in filtros:
+                stmt = stmt.where(_condicion_tipo_caso(filtros["tipo_caso"]))
         rows = self._session.execute(stmt).all()
         return [(noticia, float(distancia)) for noticia, distancia in rows]
 
@@ -345,20 +347,37 @@ class NoticiaRepository:
         fecha_desde: date | None = None,
         fecha_hasta: date | None = None,
         clasificacion: list[str] | None = None,
+        tipo_caso: list[str] | None = None,
         limit: int = 50,
+        offset: int = 0,
     ) -> list[Noticia]:
-        stmt = select(Noticia).order_by(Noticia.fecha.desc()).limit(limit)
-        if fuente is not None:
-            stmt = stmt.where(Noticia.fuente == fuente)
-        if departamento is not None:
-            stmt = stmt.where(Noticia.departamento == departamento)
-        if fecha_desde is not None:
-            stmt = stmt.where(Noticia.fecha >= fecha_desde)
-        if fecha_hasta is not None:
-            stmt = stmt.where(Noticia.fecha <= fecha_hasta)
-        if clasificacion is not None:
-            stmt = stmt.where(Noticia.clasificacion.in_(clasificacion))
+        # Desempate por id: sin él, las noticias del mismo día pueden repetirse
+        # o perderse entre páginas.
+        stmt = (
+            select(Noticia)
+            .order_by(Noticia.fecha.desc(), Noticia.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        stmt = _aplicar_filtros_listado(
+            stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso
+        )
         return list(self._session.scalars(stmt))
+
+    def contar_por_filtros(
+        self,
+        fuente: str | None = None,
+        departamento: str | None = None,
+        fecha_desde: date | None = None,
+        fecha_hasta: date | None = None,
+        clasificacion: list[str] | None = None,
+        tipo_caso: list[str] | None = None,
+    ) -> int:
+        stmt = _aplicar_filtros_listado(
+            select(func.count(Noticia.id)),
+            fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso,
+        )
+        return self._session.scalar(stmt) or 0
 
     def buscar_texto(self, termino: str, limit: int | None = None) -> list[Noticia]:
         stmt = select(Noticia).where(
@@ -389,3 +408,37 @@ class NoticiaRepository:
         return list(self._session.scalars(
             select(Noticia).where(Noticia.id.in_(selected_ids))
         ))
+
+
+def _condicion_tipo_caso(tipo_caso: list[str]):
+    """`tipo_caso IN (...)` más las abstenciones de la capa 2.
+
+    Una abstención (`tipo_caso` NULL, `requiere_revision` true) puede ser de
+    cualquier tipo: se incluye en todo filtro para no perder un posible caso.
+    """
+    return or_(
+        Noticia.tipo_caso.in_(list(tipo_caso)),
+        and_(
+            Noticia.tipo_caso.is_(None),
+            Noticia.requiere_revision.is_(True),
+            Noticia.clasificacion == "relevante",
+        ),
+    )
+
+
+def _aplicar_filtros_listado(
+    stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso
+):
+    if fuente is not None:
+        stmt = stmt.where(Noticia.fuente == fuente)
+    if departamento is not None:
+        stmt = stmt.where(Noticia.departamento == departamento)
+    if fecha_desde is not None:
+        stmt = stmt.where(Noticia.fecha >= fecha_desde)
+    if fecha_hasta is not None:
+        stmt = stmt.where(Noticia.fecha <= fecha_hasta)
+    if clasificacion is not None:
+        stmt = stmt.where(Noticia.clasificacion.in_(clasificacion))
+    if tipo_caso is not None:
+        stmt = stmt.where(_condicion_tipo_caso(tipo_caso))
+    return stmt
