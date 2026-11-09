@@ -28,7 +28,8 @@ def test_retriever_returns_results(db_session, make_raw_article):
         fecha=date(2025, 3, 1),
     ))
     if n:
-        n.clasificacion = "femicidio"
+        n.clasificacion = "relevante"
+        n.tipo_caso = "femicidio"
         db_session.flush()
 
     embedder = LocalEmbedder(
@@ -76,7 +77,8 @@ def test_retriever_with_filters(db_session, make_raw_article):
             fecha=date(2025, 4, 1),
         ))
         if n:
-            n.clasificacion = "femicidio"
+            n.clasificacion = "relevante"
+            n.tipo_caso = "femicidio"
             db_session.flush()
             vec = embedder.embed_documents([n.contenido])[0]
             repo.guardar_embedding(n.id, vec, "/tmp/multilingual-e5-base")
