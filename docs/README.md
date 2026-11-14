@@ -12,8 +12,10 @@ para instalar y correr, [`../README.md`](../README.md).
 | [subclasificador-tipo-caso.md](subclasificador-tipo-caso.md) | Capa 2 con ML estadístico sobre 73 notas: resultado negativo pre-registrado (precisión `femicidio` 0,683) |
 | [capa2-llm.md](capa2-llm.md) | Capa 2 con DeepSeek V4 Flash: evaluación contra las 73 doradas (v1, v2, v5; vigente F1 macro 0,928), corrida de producción del 2026-08-30 y tasa de rechazo |
 | [eval_embedders.md](eval_embedders.md) | Comparación de 3 modelos de embeddings abiertos; cierre de F4 (se mantiene multilingual-e5-base) |
-| [eval_retrieval.md](eval_retrieval.md) | Evaluación del retrieval (F5): diseño Cranfield, pooling, métricas, e5 vs BM25 vs híbrido RRF, significancia por bootstrap |
+| [eval_retrieval.md](eval_retrieval.md) | Evaluación del retrieval (F5): diseño Cranfield, pooling, métricas, e5 vs BM25 vs híbrido RRF, significancia por bootstrap; § 10: indexado de la nota completa (2026-11-14) |
 | [eval_retrieval_resultados_2026-10-12.json](eval_retrieval_resultados_2026-10-12.json) | Resultados crudos de `scripts/evaluar_retrieval.py` (rankings y métricas por consulta) |
+| [eval_retrieval_resultados_2026-11-14.json](eval_retrieval_resultados_2026-11-14.json) | Resultados crudos del indexado de la nota completa en fragmentos, incluido el índice desplegado (`eval_retrieval.md` § 10) |
+| [eval_contexto_largo_2026-11-14.json](eval_contexto_largo_2026-11-14.json) | Exploración previa: truncado, título, fragmentos y `bge-m3` de contexto largo (`eval_retrieval.md` § 10.5) |
 | [eval-mcp-tipo-caso-2026-10-25.md](eval-mcp-tipo-caso-2026-10-25.md) | Chatbot antes/después de `exponer-tipo-caso-mcp`: "femicidios de 2022" baja de 62 s y ~13 rondas a 19 s y 2 rondas; crudos en `eval_historico_{antes,despues}_2026-10-25.json` |
 | [eval_candidatos_bm25.md](eval_candidatos_bm25.md) | Candidatos BM25 por consulta (2026-05-25), insumo de la anotación inicial del eval set |
 

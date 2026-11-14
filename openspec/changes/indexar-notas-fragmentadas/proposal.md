@@ -1,6 +1,6 @@
 ## Why
 
-El índice semántico pierde texto. `EmbeddingPipeline` embebe solo `contenido` y el modelo (`intfloat/multilingual-e5-base`) corta en silencio a 512 tokens: de las 2.490 notas indexadas, 1.646 (66,1 %) superan ese límite y en ellas se descarta una mediana del 38 % del texto. El título, que es la parte más informativa de una nota, tampoco entra al vector. Medido sobre el corpus congelado de evaluación (202 notas, 23 consultas), indexar la nota completa en fragmentos con el título antepuesto lleva el MRR de 0,558 a 0,648 y el nDCG@5 de 0,474 a 0,532 sin cambiar de modelo.
+El índice semántico pierde texto. `EmbeddingPipeline` embebe solo `contenido` y el modelo (`intfloat/multilingual-e5-base`) corta en silencio a 512 tokens: de las 2.490 notas indexadas, 1.646 (66,1 %) superan ese límite y en ellas se descarta una mediana del 38 % del texto. El título, que es la parte más informativa de una nota, tampoco entra al vector. Medido sobre el corpus congelado de evaluación (202 notas, 23 consultas), indexar la nota completa en fragmentos con el título antepuesto lleva el MRR de 0,558 a 0,669 y el nDCG@5 de 0,474 a 0,549 sin cambiar de modelo (cifras del índice desplegado; la exploración previa a la propuesta daba 0,648 y 0,532).
 
 ## What Changes
 
@@ -25,7 +25,7 @@ El índice semántico pierde texto. `EmbeddingPipeline` embebe solo `contenido` 
 ## Impact
 
 - **Código**: `femiscraper/embeddings/pipeline.py`, `femiscraper/embeddings/local.py`, módulo nuevo `femiscraper/embeddings/fragmentos.py`, `femiscraper/storage/models.py`, `femiscraper/storage/repository.py` (`pendientes_de_embedding`, `buscar_por_similitud`, `persistir_extraccion`, `resetear_extraccion_llm`), `femiscraper/main.py`, `scripts/evaluar_retrieval.py`, migración `0009`.
-- **Base de datos**: tabla e índice nuevos (unos 6.500 vectores de 768 dimensiones para el corpus actual, alrededor de 2,6 por nota). Sin cambios destructivos.
+- **Base de datos**: tabla e índice nuevos (6.034 vectores de 768 dimensiones para las 2.492 notas actuales, 2,4 por nota, 58 MB con índices). Sin cambios destructivos.
 - **Servidor MCP y chatbot**: sin cambios de contrato. `distancia` pasa a ser la del mejor fragmento de la nota.
 - **Operación**: hay que reindexar las 2.490 notas. El servidor se reinició el 2026-11-14 bajo una carga de 6 núcleos, así que el reindexado no se corre ahí con carga sostenida (ver design).
 - **Informe del TF**: la sección 4.3 describe el índice como «una nota, un vector» y hay que actualizarla; la comparación de modelos de la sección 5.5 no cambia porque el modelo es el mismo.

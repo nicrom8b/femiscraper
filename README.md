@@ -41,7 +41,9 @@ flowchart LR
 2. **Capa 1** (`classify`): clasificador binario de relevancia temática. F1(`relevante`) = 0,806 ±
    0,103 en validación cruzada anidada (`docs/calibracion-umbral.md`).
 3. **Embeddings** (`embed`): solo las relevantes, con `intfloat/multilingual-e5-base` (768
-   dimensiones) en PostgreSQL + pgvector con índice HNSW.
+   dimensiones) en PostgreSQL + pgvector con índice HNSW. Cada nota se indexa completa: se limpia
+   el relleno, se parte en fragmentos solapados y se guarda un vector por fragmento con el título
+   antepuesto (la búsqueda devuelve notas, puntuadas por su mejor fragmento).
 4. **Capa 2** (`extraer`): un LLM (DeepSeek V4 Flash vía OpenCode Go) clasifica `tipo_caso`
    (`femicidio`, `tentativa`, `contexto`), extrae campos UFEM (víctima, agresor, vínculo,
    modalidad, lugar, estado judicial) y rechaza como `no_aplica` los falsos positivos de la capa 1.
@@ -138,7 +140,7 @@ Requisitos y advertencias del despliegue:
 | `sample` | `--n 48`, `--seed 42`, `--output dataset_labels.csv`, `--fuente` | Exporta una muestra para etiquetar |
 | `train` | `--csv`, `--label-col etiqueta`, `--output models/classifier.joblib` | Entrena la capa 1 y muestra métricas de CV |
 | `classify` | `--model`, `--batch-size 256`, `--dry-run` | Capa 1 sobre lo `sin_clasificar` |
-| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run` | Embeddings de relevantes pendientes |
+| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run`, `--reindexar`, `--threads`, `--ruta-modelo` | Indexa las relevantes pendientes: la nota completa en fragmentos con el título. `--reindexar` regenera todo el índice |
 | `search` | `"consulta"`, `--top-k 5`, `--fuente`, `--clasificacion`, `--fecha-desde`, `--fecha-hasta`, `--output json\|text` | Búsqueda semántica desde la terminal |
 | `extraer` | `--dry-run`, `--limit N`, `--umbral`, `--model`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
 | `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--classifier-model` | `scrape → classify → embed → extraer` con lock y resumen |
@@ -158,6 +160,7 @@ uv run python -m femiscraper.main classify
 # Embeddings
 uv run python -m femiscraper.main embed --dry-run
 uv run python -m femiscraper.main embed
+uv run python -m femiscraper.main embed --reindexar   # regenera todo el índice (no en el servidor)
 
 # Búsqueda
 uv run python -m femiscraper.main search "femicidio en Perico" --top-k 5 --output text
@@ -217,6 +220,9 @@ documentación.
 | `DELAY_ARTICULO` / `DELAY_PAGINA` | no | `2.0` / `3.0` | Pausas entre requests (s) |
 | `EMBEDDING_MODEL` | no | `intfloat/multilingual-e5-base` | Modelo de embeddings |
 | `EMBEDDING_DIM` | no | `768` | Dimensión del vector (debe coincidir con el schema) |
+| `FRAGMENTOS_ACTIVOS` | no | `false` | Búsqueda sobre el índice por fragmentos (`true` en producción) |
+| `EMBEDDING_THREADS` | no | `2` | Tope de hilos de CPU del modelo de embeddings |
+| `EMBEDDING_MODEL_PATH` | no | vacío | Directorio local con los pesos del modelo |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | no | `0.0.0.0` / `8001` / `/mcp` | Servidor MCP |
 | `OPENCODE_GO_API_KEY` | para la capa 2 | vacío | Credencial de OpenCode Go (se obtiene con `opencode auth login`) |
 | `LLM_MODEL` | no | `openai/deepseek-v4-flash` | Modelo de la capa 2 |
