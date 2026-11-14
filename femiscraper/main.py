@@ -60,7 +60,15 @@ def _make_local_embedder(model_id: str, dim: int, passage_prefix: str = "", quer
             file=sys.stderr,
         )
         sys.exit(1)
-    return LocalEmbedder(model_id, dim=dim, passage_prefix=passage_prefix, query_prefix=query_prefix, device=device)
+    return LocalEmbedder(
+        model_id,
+        dim=dim,
+        passage_prefix=passage_prefix,
+        query_prefix=query_prefix,
+        device=device,
+        threads=settings.EMBEDDING_THREADS,
+        ruta=settings.EMBEDDING_MODEL_PATH,
+    )
 
 
 def _make_voyage_embedder(model: str) -> Embedder:
@@ -174,12 +182,24 @@ def _resolve_embedder(modelo: str) -> Embedder:
 
 def cmd_embed(args: argparse.Namespace) -> None:
     modelo = args.model or settings.EMBEDDING_MODEL
+    if args.threads is not None:
+        if args.threads < 1:
+            print("ERROR: --threads debe ser >= 1", file=sys.stderr)
+            sys.exit(1)
+        settings.EMBEDDING_THREADS = args.threads
+    if args.ruta_modelo:
+        settings.EMBEDDING_MODEL_PATH = args.ruta_modelo
 
     if args.dry_run:
         with SessionLocal() as session:
             repo = NoticiaRepository(session)
-            pendientes = list(repo.pendientes_de_embedding(include_unclassified=args.include_unclassified))
-            print(f"Noticias pendientes de embedding: {len(pendientes)}")
+            pendientes = list(
+                repo.pendientes_de_embedding(
+                    include_unclassified=args.include_unclassified, reindexar=args.reindexar
+                )
+            )
+            etiqueta = "a reindexar" if args.reindexar else "pendientes de embedding"
+            print(f"Noticias {etiqueta}: {len(pendientes)}")
         return
 
     try:
@@ -192,7 +212,9 @@ def cmd_embed(args: argparse.Namespace) -> None:
         repo = NoticiaRepository(session)
         pipeline = EmbeddingPipeline(embedder, repo, batch_size=args.batch_size)
         try:
-            stats = pipeline.run(include_unclassified=args.include_unclassified)
+            stats = pipeline.run(
+                include_unclassified=args.include_unclassified, reindexar=args.reindexar
+            )
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             sys.exit(1)
@@ -200,6 +222,7 @@ def cmd_embed(args: argparse.Namespace) -> None:
 
     print(f"Modelo:     {stats.modelo}")
     print(f"Procesadas: {stats.procesadas}")
+    print(f"Fragmentos: {stats.fragmentos}")
     print(f"Fallidas:   {stats.fallidas}")
     print(f"Skipped:    {stats.skipped}")
     print(f"Duración:   {stats.duracion_seg:.2f}s")
@@ -555,6 +578,9 @@ def main() -> None:
     p_embed.add_argument("--batch-size", type=int, default=32, dest="batch_size", help="Tamaño de batch (default: %(default)s)")
     p_embed.add_argument("--include-unclassified", action="store_true", dest="include_unclassified", help="Incluir noticias sin_clasificar")
     p_embed.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar pendientes, no generar embeddings")
+    p_embed.add_argument("--reindexar", action="store_true", help="Regenerar los fragmentos de todas las notas del alcance, estén o no indexadas")
+    p_embed.add_argument("--threads", type=int, default=None, help="Hilos de CPU del modelo local (default: EMBEDDING_THREADS)")
+    p_embed.add_argument("--ruta-modelo", default=None, dest="ruta_modelo", help="Directorio local con los pesos del modelo (no cambia el nombre registrado)")
     p_embed.set_defaults(func=cmd_embed)
 
     p_search = sub.add_parser("search", help="Buscar noticias por similitud semántica")

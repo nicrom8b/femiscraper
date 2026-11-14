@@ -7,13 +7,16 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     Float,
+    ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, relationship
 
 from femiscraper.config import settings
 
@@ -121,6 +124,14 @@ class Noticia(Base):
     embedding_model = Column(String(100), nullable=True)
     embedding_at = Column(DateTime(timezone=True), nullable=True)
 
+    fragmentos = relationship(
+        "NoticiaFragmento",
+        back_populates="noticia",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="NoticiaFragmento.orden",
+    )
+
     __table_args__ = (
         Index("idx_fecha", "fecha"),
         Index("idx_clasificacion", "clasificacion"),
@@ -129,6 +140,36 @@ class Noticia(Base):
         Index("idx_victimas_gin", "victimas", postgresql_using="gin"),
         Index(
             "idx_noticias_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_with={"m": 16, "ef_construction": 64},
+        ),
+    )
+
+
+class NoticiaFragmento(Base):
+    """Un fragmento de una nota con su vector. El índice semántico vive acá."""
+
+    __tablename__ = "noticia_fragmentos"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    noticia_id = Column(
+        BigInteger, ForeignKey("noticias.id", ondelete="CASCADE"), nullable=False
+    )
+    orden = Column(SmallInteger, nullable=False)
+    # Fragmento sin el título ni el prefijo del modelo
+    texto = Column(Text, nullable=False)
+    embedding = Column(Vector(settings.EMBEDDING_DIM), nullable=False)
+    embedding_model = Column(String(100), nullable=False)
+
+    noticia = relationship("Noticia", back_populates="fragmentos")
+
+    __table_args__ = (
+        UniqueConstraint("noticia_id", "orden", name="uq_noticia_fragmentos_noticia_orden"),
+        Index("idx_noticia_fragmentos_noticia", "noticia_id"),
+        Index(
+            "idx_noticia_fragmentos_embedding_hnsw",
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
