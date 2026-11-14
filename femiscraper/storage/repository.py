@@ -4,12 +4,12 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from femiscraper.config import settings
-from femiscraper.storage.models import Noticia
+from femiscraper.storage.models import Noticia, NoticiaFragmento
 from femiscraper.storage.schemas import Agresor, Lugar, Victima
 
 
@@ -93,18 +93,20 @@ class NoticiaRepository:
 
     # --- F4: embeddings ---
 
-    def pendientes_de_embedding(self, include_unclassified: bool = False) -> Iterator[Noticia]:
+    def pendientes_de_embedding(
+        self, include_unclassified: bool = False, reindexar: bool = False
+    ) -> Iterator[Noticia]:
+        """Notas a indexar. «Indexada» es `embedding_at IS NOT NULL`.
+
+        Con `reindexar` devuelve todas las del alcance, estén o no indexadas.
+        """
         clasificaciones = ["relevante"]
         if include_unclassified:
             clasificaciones.append("sin_clasificar")
-        yield from self._session.scalars(
-            select(Noticia)
-            .where(
-                Noticia.embedding.is_(None),
-                Noticia.clasificacion.in_(clasificaciones),
-            )
-            .order_by(Noticia.fecha.desc())
-        )
+        stmt = select(Noticia).where(Noticia.clasificacion.in_(clasificaciones))
+        if not reindexar:
+            stmt = stmt.where(Noticia.embedding_at.is_(None))
+        yield from self._session.scalars(stmt.order_by(Noticia.fecha.desc()))
 
     def guardar_embedding(self, id: int, vector: list[float], model: str) -> None:
         if len(vector) != settings.EMBEDDING_DIM:
@@ -118,39 +120,113 @@ class NoticiaRepository:
             noticia.embedding_at = datetime.now(timezone.utc)
             self._session.flush()
 
+    def guardar_fragmentos(
+        self, id: int, fragmentos: list[tuple[str, list[float]]], model: str
+    ) -> None:
+        """Reemplaza todos los fragmentos de la nota y la marca como indexada."""
+        if not fragmentos:
+            raise ValueError(f"noticia id={id}: no hay fragmentos para guardar")
+        for _, vector in fragmentos:
+            if len(vector) != settings.EMBEDDING_DIM:
+                raise ValueError(
+                    f"Vector dim mismatch: esperado {settings.EMBEDDING_DIM}, recibido {len(vector)}"
+                )
+        noticia = self._session.get(Noticia, id)
+        if noticia is None:
+            return
+        self._session.execute(
+            delete(NoticiaFragmento).where(NoticiaFragmento.noticia_id == id)
+        )
+        self._session.add_all(
+            NoticiaFragmento(
+                noticia_id=id,
+                orden=orden,
+                texto=texto,
+                embedding=vector,
+                embedding_model=model,
+            )
+            for orden, (texto, vector) in enumerate(fragmentos)
+        )
+        noticia.embedding_model = model
+        noticia.embedding_at = datetime.now(timezone.utc)
+        self._session.flush()
+
+    def quitar_del_indice(self, id: int) -> None:
+        """Saca la nota del índice: borra fragmentos, vector y estado de indexado."""
+        self._session.execute(
+            delete(NoticiaFragmento).where(NoticiaFragmento.noticia_id == id)
+        )
+        noticia = self._session.get(Noticia, id)
+        if noticia is not None:
+            noticia.embedding = None
+            noticia.embedding_model = None
+            noticia.embedding_at = None
+            self._session.flush()
+
     def buscar_por_similitud(
         self,
         query_vec: list[float],
         top_k: int = 5,
         filtros: dict | None = None,
     ) -> list[tuple[Noticia, float]]:
+        if settings.FRAGMENTOS_ACTIVOS:
+            return self._buscar_por_fragmentos(query_vec, top_k, filtros)
         stmt = (
             select(Noticia, Noticia.embedding.cosine_distance(query_vec).label("distancia"))
             .where(Noticia.embedding.is_not(None))
             .order_by(text("distancia ASC"))
             .limit(top_k)
         )
-        if filtros:
-            if "clasificacion" in filtros:
-                val = filtros["clasificacion"]
-                if isinstance(val, (list, tuple, set, frozenset)):
-                    stmt = stmt.where(Noticia.clasificacion.in_(list(val)))
-                else:
-                    stmt = stmt.where(Noticia.clasificacion == val)
-            if "fuente" in filtros:
-                val = filtros["fuente"]
-                if isinstance(val, (list, tuple, set, frozenset)):
-                    stmt = stmt.where(Noticia.fuente.in_(list(val)))
-                else:
-                    stmt = stmt.where(Noticia.fuente == val)
-            if "fecha_desde" in filtros:
-                stmt = stmt.where(Noticia.fecha >= filtros["fecha_desde"])
-            if "fecha_hasta" in filtros:
-                stmt = stmt.where(Noticia.fecha <= filtros["fecha_hasta"])
-            if "tipo_caso" in filtros:
-                stmt = stmt.where(_condicion_tipo_caso(filtros["tipo_caso"]))
+        stmt = _aplicar_filtros_similitud(stmt, filtros)
         rows = self._session.execute(stmt).all()
         return [(noticia, float(distancia)) for noticia, distancia in rows]
+
+    def _buscar_por_fragmentos(
+        self,
+        query_vec: list[float],
+        top_k: int,
+        filtros: dict | None,
+    ) -> list[tuple[Noticia, float]]:
+        """Notas puntuadas por su fragmento más cercano; cada nota una sola vez.
+
+        Varios de los fragmentos más cercanos pueden ser de la misma nota, así
+        que se piden de más y se agrupa. Mientras no alcance, se duplica el límite.
+        """
+        # Con filtros selectivos el índice HNSW devolvería menos filas que las
+        # pedidas; la búsqueda iterativa (pgvector >= 0.8) sigue recorriendo.
+        self._session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+        distancia = NoticiaFragmento.embedding.cosine_distance(query_vec).label("distancia")
+        limite = max(top_k * 4, 40)
+        mejores: dict[int, float] = {}
+        # Termina seguro: el límite crece hasta superar el total de fragmentos.
+        while True:
+            stmt = (
+                select(NoticiaFragmento.noticia_id, distancia)
+                .join(Noticia, Noticia.id == NoticiaFragmento.noticia_id)
+                .order_by(text("distancia ASC"))
+                .limit(limite)
+            )
+            stmt = _aplicar_filtros_similitud(stmt, filtros)
+            rows = self._session.execute(stmt).all()
+            mejores = {}
+            for noticia_id, dist in rows:
+                dist = float(dist)
+                if noticia_id not in mejores or dist < mejores[noticia_id]:
+                    mejores[noticia_id] = dist
+            if len(mejores) >= top_k or len(rows) < limite:
+                break
+            limite *= 2
+        # `relaxed_order` no garantiza el orden exacto: se ordena acá.
+        top = sorted(mejores.items(), key=lambda par: par[1])[:top_k]
+        if not top:
+            return []
+        noticias = {
+            n.id: n
+            for n in self._session.scalars(
+                select(Noticia).where(Noticia.id.in_([nid for nid, _ in top]))
+            )
+        }
+        return [(noticias[nid], dist) for nid, dist in top if nid in noticias]
 
     # --- F5/F6: consultas RAG y MCP ---
 
@@ -288,8 +364,7 @@ class NoticiaRepository:
 
         `no_aplica` es la excepción: la capa 2 actúa de segundo filtro y corrige
         el falso positivo de la capa 1 → degrada `clasificacion` a `irrelevante`
-        y borra el embedding, porque el índice del RAG es `embedding IS NOT NULL`
-        (ver `buscar_por_similitud`). El `tipo_caso` se conserva para auditoría:
+        y la saca del índice del RAG (vector y fragmentos, ver `quitar_del_indice`). El `tipo_caso` se conserva para auditoría:
         junto a `llm_model` y `score_tipo_caso` documenta quién lo rechazó.
         """
         noticia = self._session.get(Noticia, id)
@@ -311,9 +386,7 @@ class NoticiaRepository:
         if tipo_caso == "no_aplica":
             # Segundo filtro: no es del tema, sale del corpus relevante y del índice
             noticia.clasificacion = "irrelevante"
-            noticia.embedding = None
-            noticia.embedding_model = None
-            noticia.embedding_at = None
+            self.quitar_del_indice(id)
         noticia.score_tipo_caso = score_tipo_caso
         noticia.requiere_revision = requiere_revision
         noticia.llm_model = llm_model
@@ -404,6 +477,31 @@ class NoticiaRepository:
         return list(self._session.scalars(
             select(Noticia).where(Noticia.id.in_(selected_ids))
         ))
+
+
+def _aplicar_filtros_similitud(stmt, filtros: dict | None):
+    """Filtros de la búsqueda semántica, siempre sobre columnas de `Noticia`."""
+    if not filtros:
+        return stmt
+    if "clasificacion" in filtros:
+        val = filtros["clasificacion"]
+        if isinstance(val, (list, tuple, set, frozenset)):
+            stmt = stmt.where(Noticia.clasificacion.in_(list(val)))
+        else:
+            stmt = stmt.where(Noticia.clasificacion == val)
+    if "fuente" in filtros:
+        val = filtros["fuente"]
+        if isinstance(val, (list, tuple, set, frozenset)):
+            stmt = stmt.where(Noticia.fuente.in_(list(val)))
+        else:
+            stmt = stmt.where(Noticia.fuente == val)
+    if "fecha_desde" in filtros:
+        stmt = stmt.where(Noticia.fecha >= filtros["fecha_desde"])
+    if "fecha_hasta" in filtros:
+        stmt = stmt.where(Noticia.fecha <= filtros["fecha_hasta"])
+    if "tipo_caso" in filtros:
+        stmt = stmt.where(_condicion_tipo_caso(filtros["tipo_caso"]))
+    return stmt
 
 
 def _condicion_tipo_caso(tipo_caso: list[str]):

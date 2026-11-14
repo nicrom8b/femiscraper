@@ -12,6 +12,14 @@ class Settings(BaseSettings):
     DELAY_PAGINA: float = 3.0
     EMBEDDING_MODEL: str = "intfloat/multilingual-e5-base"
     EMBEDDING_DIM: int = 768
+    # Búsqueda sobre `noticia_fragmentos` (nota completa en fragmentos con el
+    # título). En False se usa el vector único de `noticias.embedding`.
+    FRAGMENTOS_ACTIVOS: bool = False
+    # Tope de hilos de CPU del modelo local (ver LocalEmbedder).
+    EMBEDDING_THREADS: int = 2
+    # Directorio local con los pesos del modelo (p.ej. bajado con
+    # scripts/setup_e5_model.sh). El nombre registrado sigue siendo EMBEDDING_MODEL.
+    EMBEDDING_MODEL_PATH: str | None = None
     MCP_HOST: str = "0.0.0.0"
     MCP_PORT: int = 8001
     MCP_PATH: str = "/mcp"

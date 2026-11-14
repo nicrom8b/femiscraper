@@ -12,10 +12,19 @@ con un bootstrap pareado sobre las queries. Reporta MRR, P@k, R@k y nDCG@k en to
 tipo de query y por query. Las queries vacías a propósito (q09, q14, q15) se informan
 aparte y no entran en las medias.
 
+Además evalúa el indexado de la nota completa (cambio `indexar-notas-fragmentadas`):
+el título antepuesto, la nota partida en fragmentos y la limpieza del relleno, con el
+mismo código que usa producción (`femiscraper.embeddings.fragmentos`). Con `--indice-bd`
+suma el índice realmente desplegado, consultado a través del repositorio.
+
 Ver `docs/eval_retrieval.md` para la definición de cada métrica y las referencias.
 
 Uso (necesita el extra `ml`, p.ej. dentro de la imagen serve):
     python scripts/evaluar_retrieval.py --json salida.json [--md salida.md] [--k 5]
+
+    # Solo e5 y sus variantes, con el modelo en disco y el índice desplegado:
+    python scripts/evaluar_retrieval.py --json salida.json --modelos multilingual-e5-base \
+        --ruta-modelo multilingual-e5-base=/tmp/multilingual-e5-base --indice-bd
 """
 
 from __future__ import annotations
@@ -34,6 +43,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
+from femiscraper.config import settings  # noqa: E402
+from femiscraper.embeddings.fragmentos import (  # noqa: E402
+    fragmentar,
+    texto_de_fragmento,
+    texto_para_indexar,
+)
 from femiscraper.embeddings.local import LocalEmbedder  # noqa: E402
 from femiscraper.rag.eval.bm25 import BM25Index  # noqa: E402
 from femiscraper.rag.eval.eval_set import load_eval_set  # noqa: E402
@@ -45,6 +60,7 @@ from femiscraper.rag.eval.metrics import (  # noqa: E402
 )
 from femiscraper.storage.db import SessionLocal  # noqa: E402
 from femiscraper.storage.models import Noticia  # noqa: E402
+from femiscraper.storage.repository import NoticiaRepository  # noqa: E402
 
 # Los dos modelos comerciales del plan original (voyage-3, text-embedding-3-small)
 # quedaron fuera: el proveedor del proyecto (OpenCode Go) no ofrece embeddings y no
@@ -70,34 +86,94 @@ MODELOS = [
 ]
 
 
-def cargar_corpus(corte: date) -> tuple[list[int], list[str]]:
+E5 = "multilingual-e5-base"
+E5_TITULO = "e5 truncado + título"
+E5_FRAG = "e5 fragmentado + título"
+E5_FRAG_LIMPIO = "e5 fragmentado + título + limpieza"
+INDICE_BD = "Índice desplegado (base de datos)"
+
+
+def cargar_corpus(corte: date) -> tuple[list[int], list[str], list]:
     with SessionLocal() as session:
         filas = session.execute(
-            select(Noticia.id, Noticia.contenido)
+            select(Noticia.id, Noticia.contenido, Noticia.titulo, Noticia.fuente)
             .where(Noticia.clasificacion == "relevante", Noticia.fecha_scraping < corte)
             .order_by(Noticia.id)
         ).all()
-    # Igual que el pipeline de producción: se embebe solo el contenido.
-    return [f.id for f in filas], [f.contenido or "" for f in filas]
+    # `textos` es lo que embebía el pipeline original: solo el contenido.
+    return [f.id for f in filas], [f.contenido or "" for f in filas], filas
 
 
-def rankear_embeddings(cfg: dict, ids: list[int], textos: list[str], queries: list[str], k: int) -> tuple[list[list[int]], float]:
-    inicio = time.monotonic()
-    embedder = LocalEmbedder(
-        cfg["model_id"],
+def crear_embedder(cfg: dict, rutas: dict[str, str]) -> LocalEmbedder:
+    return LocalEmbedder(
+        rutas.get(cfg["nombre"], cfg["model_id"]),
         dim=cfg["dim"],
         passage_prefix=cfg.get("passage_prefix", ""),
         query_prefix=cfg.get("query_prefix", ""),
         device="cpu",
     )
-    corpus = np.asarray(embedder.embed_documents(textos), dtype=np.float32)
-    corpus /= np.linalg.norm(corpus, axis=1, keepdims=True) + 1e-9
+
+
+def _normalizar(m: np.ndarray) -> np.ndarray:
+    return m / (np.linalg.norm(m, axis=-1, keepdims=True) + 1e-9)
+
+
+def rankear_embeddings(embedder: LocalEmbedder, ids: list[int], textos: list[str], queries: list[str], k: int) -> tuple[list[list[int]], float]:
+    inicio = time.monotonic()
+    corpus = _normalizar(np.asarray(embedder.embed_documents(textos), dtype=np.float32))
     rankings = []
     for q in queries:
-        v = np.asarray(embedder.embed_query(q), dtype=np.float32)
-        v /= np.linalg.norm(v) + 1e-9
+        v = _normalizar(np.asarray(embedder.embed_query(q), dtype=np.float32))
         orden = np.argsort(-(corpus @ v))[:k]
         rankings.append([ids[i] for i in orden])
+    return rankings, time.monotonic() - inicio
+
+
+def rankear_fragmentos(
+    embedder: LocalEmbedder, ids: list[int], notas: list, queries: list[str], k: int, limpiar: bool
+) -> tuple[list[list[int]], float, dict]:
+    """Nota completa en fragmentos con el título; puntaje de la nota = mejor fragmento.
+
+    Usa las mismas funciones que `EmbeddingPipeline`, así lo medido es lo desplegado.
+    """
+    inicio = time.monotonic()
+    tok = embedder.tokenizador
+    textos: list[str] = []
+    dueño: list[int] = []
+    for pos, nota in enumerate(notas):
+        cuerpo = texto_para_indexar(nota) if limpiar else (nota.contenido or "").strip()
+        for frag in fragmentar(cuerpo, tok):
+            textos.append(texto_de_fragmento(nota.titulo, frag, tok))
+            dueño.append(pos)
+    vectores = _normalizar(np.asarray(embedder.embed_documents(textos), dtype=np.float32))
+    dueño_np = np.asarray(dueño)
+    rankings = []
+    for q in queries:
+        v = _normalizar(np.asarray(embedder.embed_query(q), dtype=np.float32))
+        puntaje = np.full(len(ids), -np.inf, dtype=np.float32)
+        np.maximum.at(puntaje, dueño_np, vectores @ v)
+        orden = np.argsort(-puntaje)[:k]
+        rankings.append([ids[i] for i in orden])
+    info = {"fragmentos": len(textos), "por_nota": round(len(textos) / max(len(ids), 1), 2)}
+    return rankings, time.monotonic() - inicio, info
+
+
+def rankear_indice_bd(embedder: LocalEmbedder, ids: list[int], queries: list[str], k: int) -> tuple[list[list[int]], float]:
+    """El índice desplegado, por el mismo camino que el MCP (`buscar_por_similitud`).
+
+    La base tiene notas posteriores al corte: se pide el ranking completo y se
+    descartan las que no están en el corpus congelado.
+    """
+    inicio = time.monotonic()
+    congelado = set(ids)
+    rankings = []
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        total = session.query(Noticia.id).count()
+        for q in queries:
+            filas = repo.buscar_por_similitud(embedder.embed_query(q), top_k=total)
+            rankings.append([n.id for n, _ in filas if n.id in congelado][:k])
+            session.rollback()
     return rankings, time.monotonic() - inicio
 
 
@@ -165,11 +241,31 @@ def main() -> int:
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--json", required=True)
     parser.add_argument("--md")
+    parser.add_argument(
+        "--modelos", help="subconjunto de modelos, separados por coma (default: todos)"
+    )
+    parser.add_argument(
+        "--ruta-modelo",
+        action="append",
+        default=[],
+        metavar="NOMBRE=RUTA",
+        help="carga el modelo NOMBRE desde un directorio local en lugar de Hugging Face",
+    )
+    parser.add_argument(
+        "--indice-bd",
+        action="store_true",
+        help="evalúa también el índice desplegado en la base (según FRAGMENTOS_ACTIVOS)",
+    )
     args = parser.parse_args()
+    rutas = dict(r.split("=", 1) for r in args.ruta_modelo)
+    elegidos = set(args.modelos.split(",")) if args.modelos else {c["nombre"] for c in MODELOS}
+    modelos = [c for c in MODELOS if c["nombre"] in elegidos]
+    if not modelos:
+        parser.error(f"--modelos no coincide con ninguno de: {[c['nombre'] for c in MODELOS]}")
 
     anotaciones = load_eval_set(Path(args.eval_set))
     queries = [a.query for a in anotaciones]
-    ids, textos = cargar_corpus(date.fromisoformat(args.corte))
+    ids, textos, notas = cargar_corpus(date.fromisoformat(args.corte))
     print(f"Corpus congelado: {len(ids)} noticias relevantes (fecha_scraping < {args.corte})")
 
     faltan = sorted({i for a in anotaciones for i in a.relevant_ids} - set(ids))
@@ -180,17 +276,36 @@ def main() -> int:
     profundidad = max(args.k, 50)
     sistemas: dict[str, list[list[int]]] = {}
     duraciones: dict[str, float] = {}
-    for cfg in MODELOS:
+    indexado: dict[str, dict] = {}
+    for cfg in modelos:
+        embedder = crear_embedder(cfg, rutas)
         sistemas[cfg["nombre"]], duraciones[cfg["nombre"]] = rankear_embeddings(
-            cfg, ids, textos, queries, profundidad
+            embedder, ids, textos, queries, profundidad
         )
         print(f"  {cfg['nombre']}: {duraciones[cfg['nombre']]:.0f} s")
+        if cfg["nombre"] != E5:
+            continue
+        # Variantes de indexado sobre el modelo de producción.
+        con_titulo = [f"{n.titulo}. {n.contenido or ''}" for n in notas]
+        sistemas[E5_TITULO], duraciones[E5_TITULO] = rankear_embeddings(
+            embedder, ids, con_titulo, queries, profundidad
+        )
+        for nombre, limpiar in ((E5_FRAG, False), (E5_FRAG_LIMPIO, True)):
+            sistemas[nombre], duraciones[nombre], indexado[nombre] = rankear_fragmentos(
+                embedder, ids, notas, queries, profundidad, limpiar
+            )
+            print(f"  {nombre}: {duraciones[nombre]:.0f} s, {indexado[nombre]}")
+        if args.indice_bd:
+            sistemas[INDICE_BD], duraciones[INDICE_BD] = rankear_indice_bd(
+                embedder, ids, queries, profundidad
+            )
+            indexado[INDICE_BD] = {"fragmentos_activos": settings.FRAGMENTOS_ACTIVOS}
     bm25 = BM25Index(list(zip(ids, textos)))
     sistemas["BM25 (baseline)"] = [[d for d, _ in bm25.query(q, profundidad)] for q in queries]
-    sistemas[SISTEMA_HIBRIDO] = [
-        fusion_rrf(e5, lexico)
-        for e5, lexico in zip(sistemas["multilingual-e5-base"], sistemas["BM25 (baseline)"])
-    ]
+    if E5 in sistemas:
+        sistemas[SISTEMA_HIBRIDO] = [
+            fusion_rrf(e5, lexico) for e5, lexico in zip(sistemas[E5], sistemas["BM25 (baseline)"])
+        ]
 
     total = {nombre: metricas(r, anotaciones, args.k) for nombre, r in sistemas.items()}
     tipos = sorted({a.tipo for a in anotaciones})
@@ -225,7 +340,16 @@ def main() -> int:
         ("multilingual-e5-base", "spanish-similarity (BETO)"),
         (SISTEMA_HIBRIDO, "multilingual-e5-base"),
         (SISTEMA_HIBRIDO, "BM25 (baseline)"),
+        (E5_TITULO, "multilingual-e5-base"),
+        (E5_FRAG, "multilingual-e5-base"),
+        (E5_FRAG_LIMPIO, "multilingual-e5-base"),
+        (E5_FRAG_LIMPIO, E5_TITULO),
+        (E5_FRAG_LIMPIO, E5_FRAG),
+        (INDICE_BD, "multilingual-e5-base"),
+        (INDICE_BD, E5_TITULO),
+        (INDICE_BD, E5_FRAG_LIMPIO),
     ]
+    pares = [(a, b) for a, b in pares if a in sistemas and b in sistemas]
     significancia = {
         f"{a} vs {b}": {
             m: bootstrap_pareado(
@@ -247,6 +371,7 @@ def main() -> int:
         "por_query": por_query,
         "significancia": significancia,
         "duracion_s": duraciones,
+        "indexado": indexado,
         "rankings": {n: dict(zip([a.id for a in anotaciones], (x[:20] for x in r))) for n, r in sistemas.items()},
     }
     Path(args.json).write_text(json.dumps(resultado, ensure_ascii=False, indent=1), encoding="utf-8")
