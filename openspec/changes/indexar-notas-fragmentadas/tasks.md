@@ -53,6 +53,7 @@
 - [x] 7.4 Verificar en la base: toda nota con `embedding_at` tiene al menos un fragmento, ningún fragmento huérfano, cantidad total de fragmentos coherente con lo esperado (resultado: 6.034 fragmentos de 2.492 notas)
 - [x] 7.5 Activar `FRAGMENTOS_ACTIVOS=true`, reiniciar el MCP y el scheduler, y hacer la prueba de humo con `search` y con una consulta al chatbot
 - [x] 7.6 Confirmar que la ingesta programada funciona con la imagen nueva y sin carga anormal en el servidor. Verificado el 2026-11-14 a las 14:55 lanzando a mano el mismo `ingest-job` del scheduler: `TOTAL: ok` en 91 s (3 notas nuevas, las 3 irrelevantes, 0 a indexar), carga máxima 0,36 y 48 °C. Como no entró ninguna nota relevante, el indexado en el servidor se comprobó aparte, en solo lectura: el código desplegado, con 2 hilos, recalcula fragmentos y vectores idénticos a los guardados (4 notas de 4 fuentes, coseno 1,000000). Después se ejercitó el flujo real en el servidor: se dejó pendiente una nota relevante (id 74631, `embedding_at = NULL`) y la etapa `embed` de la imagen `ingest-job` la indexó (1 procesada, 4 fragmentos, 0 fallidas, 2,2 s): fragmentos reescritos con el mismo texto, `embedding_at` actualizado, total sin cambios (6.034) y Postgres sin recrear
+- [ ] 7.7 Observar la primera corrida disparada por el scheduler (06:00 del 2026-11-15): resumen `TOTAL: ok`, notas relevantes nuevas con fragmentos y Postgres sin recrear. Simulacro del 2026-11-14 (`docker compose --dry-run` desde el host y desde el scheduler): Postgres queda `Running`, no se recrea
 
 ## 8. Documentación
 
