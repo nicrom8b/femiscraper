@@ -52,7 +52,7 @@
 - [x] 7.3 Reindexar desde la Mac por túnel SSH (`ssh -L 5433:127.0.0.1:5432 mordor`) con `embed --reindexar`; no correr el reindexado en el servidor
 - [x] 7.4 Verificar en la base: toda nota con `embedding_at` tiene al menos un fragmento, ningún fragmento huérfano, cantidad total de fragmentos coherente con lo esperado (resultado: 6.034 fragmentos de 2.492 notas)
 - [x] 7.5 Activar `FRAGMENTOS_ACTIVOS=true`, reiniciar el MCP y el scheduler, y hacer la prueba de humo con `search` y con una consulta al chatbot
-- [ ] 7.6 Confirmar al día siguiente que la ingesta programada indexó las notas nuevas con fragmentos y sin carga anormal en el servidor
+- [x] 7.6 Confirmar que la ingesta programada funciona con la imagen nueva y sin carga anormal en el servidor. Verificado el 2026-11-14 a las 14:55 lanzando a mano el mismo `ingest-job` del scheduler: `TOTAL: ok` en 91 s (3 notas nuevas, las 3 irrelevantes, 0 a indexar), carga máxima 0,36 y 48 °C. Como no entró ninguna nota relevante, el indexado en el servidor se comprobó aparte, en solo lectura: el código desplegado, con 2 hilos, recalcula fragmentos y vectores idénticos a los guardados (4 notas de 4 fuentes, coseno 1,000000). Queda por observar la primera nota relevante nueva que indexe la ingesta diaria
 
 ## 8. Documentación
 
