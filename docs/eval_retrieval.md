@@ -11,6 +11,10 @@ python scripts/evaluar_retrieval.py --json salida.json --md salida.md
 
 Resultados crudos (rankings, métricas por query, comparaciones): `docs/eval_retrieval_resultados_2026-10-12.json`.
 
+> **Actualización 2026-11-14:** las secciones 1 a 9 evalúan el índice original (nota truncada a
+> 512 tokens, sin título). Desde el 2026-11-14 producción indexa la nota completa en fragmentos con
+> el título: MRR 0,669 y nDCG@5 0,549 con el mismo modelo. Ver la sección 10.
+
 ---
 
 ## 1. Resumen
@@ -237,6 +241,123 @@ Argentina*, revista *Pacha*).
   corresponden a la colección de 206.
 - **Tokenización de BM25 simple** (minúsculas y espacios). Con raíces en español y stopwords podría
   rendir mejor; no se probó.
+
+---
+
+## 10. Indexado de la nota completa (2026-11-14)
+
+Las secciones anteriores comparan modelos con el índice original: se embebía solo `contenido` y e5
+truncaba en silencio a 512 tokens. Esta sección evalúa cambiar **qué texto se indexa**, sin cambiar
+de modelo (cambio OpenSpec `indexar-notas-fragmentadas`).
+
+**Reproducir** (el modelo en disco y la base por túnel; ver `ARCHITECTURE.md` § 13.3):
+
+```bash
+FRAGMENTOS_ACTIVOS=true python scripts/evaluar_retrieval.py --json salida.json \
+    --modelos multilingual-e5-base \
+    --ruta-modelo multilingual-e5-base=/tmp/multilingual-e5-base --indice-bd
+```
+
+Resultados crudos: `docs/eval_retrieval_resultados_2026-11-14.json`. La comparación previa con un
+modelo de contexto largo está en `docs/eval_contexto_largo_2026-11-14.json`.
+
+### 10.1 El problema medido
+
+Sobre las 2.490 notas indexadas en producción (2026-11-14):
+
+- El 66,1 % supera los 512 tokens (Todo Jujuy 83 %, Somos Jujuy 80 %, Jujuy al Momento 73 %). En
+  esas notas se descartaba una mediana del 38 % del texto.
+- El título no entraba al vector.
+- Parte del texto es relleno: las 655 notas de Todo Jujuy terminan con el aviso del canal de
+  WhatsApp; en Somos Jujuy hay etiquetas «Temas relacionados» y párrafos repetidos (la nota más
+  larga tenía 68.676 tokens, casi todo repetición). Quitar el relleno baja el total de tokens a
+  indexar de 3,12 millones a alrededor de 1,6 millones.
+
+### 10.2 Sistemas
+
+Todos con `intfloat/multilingual-e5-base`, mismo corpus congelado (202 notas: de las 206 originales,
+4 se corrigieron después) y mismas 23 consultas. El primero reproduce exactamente el resultado de la
+sección 1.
+
+| Sistema | Qué se indexa | Vectores | MRR | P@5 | R@5 | nDCG@5 |
+|---|---|---:|---:|---:|---:|---:|
+| e5 truncado (índice anterior) | `contenido`, cortado a 512 tokens | 202 | 0,558 | 0,296 | 0,422 | 0,474 |
+| e5 truncado + título | título + `contenido`, cortado a 512 | 202 | 0,629 | 0,313 | 0,444 | 0,519 |
+| e5 fragmentado + título | nota completa en fragmentos, cada uno con el título | 686 | 0,646 | 0,339 | 0,471 | 0,537 |
+| **e5 fragmentado + título + limpieza** | ídem, sin el relleno | 461 | **0,669** | **0,339** | 0,469 | **0,549** |
+| **Índice desplegado** (`buscar_por_similitud` sobre la base) | ídem | 6.034 en total | **0,669** | **0,339** | 0,469 | **0,549** |
+
+Fragmentos: ventanas de 440 tokens que avanzan de a 220; el puntaje de una nota es el de su mejor
+fragmento. El índice desplegado se consulta por el mismo camino que usa el MCP, pidiendo el ranking
+completo y descartando las notas posteriores al corte: da los mismos rankings que el cálculo fuera
+de línea en las 23 consultas.
+
+### 10.3 Significancia (bootstrap pareado, 10.000 remuestreos)
+
+| Comparación | Métrica | Diferencia | IC 95 % | p | Gana / pierde / empata |
+|---|---|---:|---|---:|---|
+| Desplegado vs índice anterior | MRR | +0,112 | [+0,000, +0,227] | 0,049 | 9 / 3 / 11 |
+| Desplegado vs índice anterior | nDCG@5 | +0,075 | [+0,025, +0,130] | 0,003 | 10 / 3 / 10 |
+| Desplegado vs truncado + título | MRR | +0,041 | [+0,004, +0,093] | 0,008 | 6 / 1 / 16 |
+| Desplegado vs truncado + título | nDCG@5 | +0,030 | [−0,009, +0,071] | 0,124 | 8 / 2 / 13 |
+| Con limpieza vs sin limpieza | MRR | +0,024 | [−0,051, +0,102] | 0,557 | 5 / 4 / 14 |
+| Truncado + título vs índice anterior | nDCG@5 | +0,045 | [+0,002, +0,091] | 0,039 | 8 / 3 / 12 |
+
+MRR por tipo de consulta, índice anterior → desplegado: temporal 0,283 → 0,511; modalidad 0,109 →
+0,366; vínculo 0,500 → 0,750; geográfica 0,875 → 1,000; interseccional 0,071 → 0,167; estado
+judicial 0,444 → 0,500; contexto sin cambio (0,917); open-ended 0,250 → 0,100 (dos consultas).
+Empeoran q11, q17 y q20.
+
+### 10.4 Cómo se eligió la configuración de fragmentos
+
+La primera implementación (paso de 360 tokens, último fragmento alineado al final) dio MRR 0,609,
+menos que una medición exploratoria previa (0,648). La diferencia venía solo del tratamiento del
+último fragmento. Se compararon entonces 14 variantes:
+
+| Texto | Último fragmento | 440 / 360 | 440 / 220 | 256 / 128 |
+|---|---|---|---|---|
+| Sin limpiar | de resto | 0,648 / 0,532 | 0,646 / 0,537 | 0,669 / 0,562 |
+| Sin limpiar | alineado al final | 0,609 / 0,501 | 0,636 / 0,525 | 0,661 / 0,553 |
+| Limpio | de resto | 0,609 / 0,488 | **0,669 / 0,549** | 0,627 / 0,551 |
+| Limpio | alineado al final | 0,587 / 0,511 | 0,610 / 0,537 | 0,627 / 0,539 |
+
+(MRR / nDCG@5; ventana / paso en tokens.)
+
+- **Las 14 superan al índice anterior** (MRR 0,587 a 0,669 contra 0,558; nDCG@5 0,488 a 0,562
+  contra 0,474). Esa es la conclusión firme.
+- Entre variantes, las diferencias (hasta 0,08 de MRR) están dentro del ruido de 23 consultas: un
+  solo cambio de posición 2 a 1 en una consulta mueve el MRR 0,022.
+- Se eligió 440 / 220 con último fragmento de resto y limpieza: el paso de media ventana fue igual
+  o mejor que 360 en nDCG@5 en las cuatro filas, asegura que todo pasaje de hasta 220 tokens quede
+  entero en algún fragmento, y la limpieza reduce un tercio los vectores.
+- **Advertencia:** al elegir la configuración mirando estas mismas consultas, los valores p de la
+  sección 10.3 son optimistas. No corresponde afirmar que fragmentar supera a «truncado + título»;
+  sí que no descarta texto y que no rinde peor.
+
+### 10.5 Modelo de contexto largo (no adoptado)
+
+En la exploración previa (mismo corpus y consultas, `docs/eval_contexto_largo_2026-11-14.json`):
+
+| Sistema | MRR | P@5 | R@5 | nDCG@5 |
+|---|---:|---:|---:|---:|
+| bge-m3 truncado a 512 | 0,656 | 0,417 | 0,458 | 0,580 |
+| bge-m3 nota completa (8.192 tokens) | 0,684 | 0,435 | 0,462 | 0,603 |
+| bge-m3 nota completa + título | 0,691 | 0,452 | 0,512 | 0,635 |
+
+`BAAI/bge-m3` rinde mejor (contra el índice anterior: MRR +0,133, p = 0,036; nDCG@5 +0,161,
+p = 0,017), pero cambia la dimensión a 1.024, cuesta varias veces más indexar (135 s contra 16 a
+36 s para las 202 notas) y obliga a rehacer la comparación de modelos de la sección 1. Queda como
+trabajo futuro.
+
+### 10.6 Limitaciones propias de esta sección
+
+- Las de la sección 9 (23 consultas, colección chica, relevancia binaria).
+- **Sesgo del pooling:** los juicios de relevancia se completaron con el top-5 de los sistemas de
+  octubre. Documentos relevantes que solo recuperan los sistemas nuevos cuentan como no relevantes,
+  lo que juega en contra de los sistemas nuevos.
+- **Selección de la configuración** sobre las mismas consultas (sección 10.4).
+- **La limpieza son tres reglas escritas a mano** para el relleno observado en noviembre de 2026.
+  Si un medio cambia su plantilla hay que revisarlas.
 
 ---
 

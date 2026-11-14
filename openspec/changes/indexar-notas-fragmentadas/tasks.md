@@ -41,21 +41,21 @@
 ## 6. Evaluación
 
 - [x] 6.1 Agregar a `scripts/evaluar_retrieval.py` los sistemas «e5 fragmentado + título» con y sin limpieza, importando `fragmentar` y `texto_para_indexar` del paquete
-- [ ] 6.2 Correr la evaluación en la Mac sobre el corpus congelado (`fecha_scraping < 2026-07-11`) y guardar el resultado en `docs/eval_retrieval_resultados_<fecha>.json`
-- [ ] 6.3 Comprobar el criterio de despliegue: MRR y nDCG@5 por encima de producción (0,558 y 0,474) y no inferiores a «truncado + título» (0,629 y 0,519) según el bootstrap pareado
-- [ ] 6.4 Documentar en `docs/eval_retrieval.md` la comparación completa del 2026-11-14 (incluido bge-m3 como trabajo futuro) y sus limitaciones (23 consultas, pooling)
+- [x] 6.2 Correr la evaluación en la Mac sobre el corpus congelado (`fecha_scraping < 2026-07-11`) y guardar el resultado en `docs/eval_retrieval_resultados_<fecha>.json`
+- [x] 6.3 Comprobar el criterio de despliegue: MRR y nDCG@5 por encima de producción (0,558 y 0,474) y no inferiores a «truncado + título» (0,629 y 0,519) según el bootstrap pareado
+- [x] 6.4 Documentar en `docs/eval_retrieval.md` la comparación completa del 2026-11-14 (incluido bge-m3 como trabajo futuro) y sus limitaciones (23 consultas, pooling)
 
 ## 7. Despliegue y reindexado
 
-- [ ] 7.1 Desplegar el código en el servidor con `FRAGMENTOS_ACTIVOS=false` y aplicar la migración `0009`
-- [ ] 7.2 Hacer backup con `scripts/backup_db.sh`
-- [ ] 7.3 Reindexar desde la Mac por túnel SSH (`ssh -L 5433:127.0.0.1:5432 mordor`) con `embed --reindexar`; no correr el reindexado en el servidor
-- [ ] 7.4 Verificar en la base: toda nota con `embedding_at` tiene al menos un fragmento, ningún fragmento huérfano, cantidad total de fragmentos coherente con lo esperado (unos 6.500 sin limpieza, menos con limpieza)
-- [ ] 7.5 Activar `FRAGMENTOS_ACTIVOS=true`, reiniciar el MCP y el scheduler, y hacer la prueba de humo con `search` y con una consulta al chatbot
+- [x] 7.1 Desplegar el código en el servidor con `FRAGMENTOS_ACTIVOS=false` y aplicar la migración `0009`
+- [x] 7.2 Hacer backup con `scripts/backup_db.sh`
+- [x] 7.3 Reindexar desde la Mac por túnel SSH (`ssh -L 5433:127.0.0.1:5432 mordor`) con `embed --reindexar`; no correr el reindexado en el servidor
+- [x] 7.4 Verificar en la base: toda nota con `embedding_at` tiene al menos un fragmento, ningún fragmento huérfano, cantidad total de fragmentos coherente con lo esperado (resultado: 6.034 fragmentos de 2.492 notas)
+- [x] 7.5 Activar `FRAGMENTOS_ACTIVOS=true`, reiniciar el MCP y el scheduler, y hacer la prueba de humo con `search` y con una consulta al chatbot
 - [ ] 7.6 Confirmar al día siguiente que la ingesta programada indexó las notas nuevas con fragmentos y sin carga anormal en el servidor
 
 ## 8. Documentación
 
-- [ ] 8.1 Actualizar `ARCHITECTURE.md` y `README.md` (índice por fragmentos, flag, reindexado)
+- [x] 8.1 Actualizar `ARCHITECTURE.md` y `README.md` (índice por fragmentos, flag, reindexado)
 - [ ] 8.2 Actualizar la sección 4.3 del informe del TF y agregar la limitación correspondiente en el capítulo 6
 - [ ] 8.3 Abrir un cambio posterior para eliminar `noticias.embedding`, su índice HNSW y el flag `FRAGMENTOS_ACTIVOS`

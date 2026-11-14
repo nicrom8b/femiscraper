@@ -4,6 +4,10 @@
 > base de producción. Las imágenes Docker se reconstruyeron; los contenedores en ejecución se
 > recrean recién al desplegar. Los números de corpus son una foto de ese día (consultas `SELECT`
 > sobre la base de producción); los resultados de evaluación citan su documento de origen.
+>
+> **Actualización 2026-11-14:** el índice semántico pasó a guardar la nota completa en fragmentos
+> (cambio `indexar-notas-fragmentadas`). Están al día con ese cambio las secciones 6, 8, 10, 11 y
+> 12.3; el resto conserva la foto del 2026-10-21.
 
 ---
 
@@ -63,8 +67,8 @@ flowchart LR
   (`NoticiaRepository.pendientes_de_embedding` filtra `clasificacion = 'relevante'`). Lo que la capa
   1 descarta no se vuelve a mirar.
 - **Capa 2 (`extraer`) enriquece y corrige.** Asigna `tipo_caso` y campos UFEM sobre las
-  relevantes, y cuando decide `no_aplica` degrada la noticia a `irrelevante` y le borra el
-  embedding: la saca del índice. Una noticia relevante está en el índice tenga o no `tipo_caso`.
+  relevantes, y cuando decide `no_aplica` degrada la noticia a `irrelevante` y la saca del índice
+  (borra sus fragmentos y su estado de indexado, `NoticiaRepository.quitar_del_indice`). Una noticia relevante está en el índice tenga o no `tipo_caso`.
 
 ### Estado del corpus (2026-10-21, producción)
 
@@ -193,7 +197,7 @@ tests/                   ~400 tests (pytest) — ver README § Tests
 |---|---|---|---|---|
 | 1 | `scrape` | Corre los 10 scrapers (`ScraperRunner`) | URLs nuevas desde `FECHA_LIMITE` | `guardadas`, `duplicadas`, `invalidas` |
 | 2 | `classify` | Capa 1 con `models/classifier.joblib` | `clasificacion = 'sin_clasificar'` | conteo por clase |
-| 3 | `embed` | e5-base, lotes de 32 | `relevante` con `embedding IS NULL` | `embebidas`, `fallidas` |
+| 3 | `embed` | e5-base, lotes de 32 notas, nota completa en fragmentos | `relevante` con `embedding_at IS NULL` | `embebidas`, `fallidas` |
 | 4 | `extraer` | Capa 2 vía LLM | `relevante` con `tipo_caso IS NULL AND llm_model IS NULL` | `total`, `no_aplica`, `abstenciones`, `errores_llm`, `con_ufem` |
 
 Comportamiento (verificado en `ingest.py` y `main.py`):
@@ -345,8 +349,8 @@ Definida en `femiscraper/storage/models.py`; el schema se crea **solo** con Alem
 | | `estado_judicial` | `estado_judicial_enum` (default `sin_dato`) | no | extraer |
 | Interseccionalidad | `victima_menor`, `victima_trans`, `victima_migrante`, `victima_pueblo_orig` | `BOOLEAN` | sí | extraer |
 | | `victima_adulta_mayor`, `victima_discapacidad` | `BOOLEAN` | sí | — (ver nota) |
-| Embeddings | `embedding` | `vector(768)` | sí | embed; capa 2 lo borra en `no_aplica` |
-| | `embedding_model`, `embedding_at` | `VARCHAR(100)`, `TIMESTAMPTZ` | sí | embed |
+| Embeddings | `embedding` | `vector(768)` | sí | **En desuso desde el 2026-11-14:** vector único de la nota truncada. Ya no se escribe; se conserva para poder volver atrás (`FRAGMENTOS_ACTIVOS=false`) |
+| | `embedding_model`, `embedding_at` | `VARCHAR(100)`, `TIMESTAMPTZ` | sí | embed. `embedding_at IS NOT NULL` es el estado «nota indexada»; la capa 2 lo borra en `no_aplica` |
 
 > Nota: `contexto_femicida`, `victima_adulta_mayor` y `victima_discapacidad` existen en el schema
 > (diseño UFEM de la migración `0001`) pero ningún componente actual las completa: el schema de
@@ -360,9 +364,28 @@ Verificados en producción con `pg_indexes`.
 **Invariantes** (aplicados en `NoticiaRepository.persistir_extraccion`):
 
 - Solo una noticia `relevante` puede recibir `tipo_caso`.
-- `no_aplica` ⟹ `clasificacion = 'irrelevante'` y `embedding = NULL`.
+- `no_aplica` ⟹ `clasificacion = 'irrelevante'`, sin fragmentos y `embedding_at = NULL`.
 - Campos UFEM y entidades solo si `tipo_caso ∈ {femicidio, tentativa}` (desde `0008`).
 - Una etiqueta existente no se sobrescribe sin `--force`.
+
+### 6.1 bis Tabla `noticia_fragmentos` (índice semántico)
+
+Una fila = un fragmento de una nota relevante con su vector. Es la tabla sobre la que se busca.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `id` | `BIGSERIAL` PK | |
+| `noticia_id` | `BIGINT` NOT NULL | FK a `noticias(id)`, `ON DELETE CASCADE` |
+| `orden` | `SMALLINT` NOT NULL | Posición del fragmento en la nota, desde 0. `UNIQUE (noticia_id, orden)` |
+| `texto` | `TEXT` NOT NULL | El fragmento, sin el título ni el prefijo del modelo |
+| `embedding` | `vector(768)` NOT NULL | Vector de `"{título}. {fragmento}"` |
+| `embedding_model` | `VARCHAR(100)` NOT NULL | |
+
+Índices: `idx_noticia_fragmentos_embedding_hnsw` (HNSW, `vector_cosine_ops`, `m = 16`,
+`ef_construction = 64`) e `idx_noticia_fragmentos_noticia`. Los fragmentos de una nota se
+reemplazan todos juntos (`NoticiaRepository.guardar_fragmentos`). Estado en producción al
+2026-11-14: 6.034 fragmentos de 2.492 notas (2,4 por nota; 750 notas con un solo fragmento, máximo
+23), 58 MB con índices.
 
 ### 6.2 Migraciones
 
@@ -376,6 +399,7 @@ Verificados en producción con `pg_indexes`.
 | `0006_llm_fields` | 2026-08-30 | `llm_model`, `llm_fecha_extraccion` |
 | `0007_no_aplica_y_revision` | 2026-08-30 | Valor `no_aplica` en `tipo_caso_enum`; columna `requiere_revision`. Separa rechazo de duda |
 | `0008_limpiar_ufem_sin_caso` | 2026-08-30 | Limpieza de datos: borra UFEM/entidades de notas que no son `femicidio`/`tentativa` (el LLM había inventado nombres). Irreversible por diseño |
+| `0009_noticia_fragmentos` | 2026-11-14 | Tabla `noticia_fragmentos` con su índice HNSW. No toca los datos de `noticias` |
 
 Producción está en `0008`.
 
@@ -468,28 +492,50 @@ Comportamiento en producción:
 
 ### 8.1 Embeddings
 
-- `Embedder` (ABC): `name`, `dim`, `embed_documents`, `embed_query`.
+- `Embedder` (ABC): `name`, `dim`, `embed_documents`, `embed_query` y `tokenizador` (el del modelo
+  en `LocalEmbedder`; una aproximación por palabras en los embedders por API).
 - Modelos registrados en `main.py` (`_EMBEDDER_FACTORIES`): `intfloat/multilingual-e5-base` (768,
   prefijos `passage: ` / `query: `), `paraphrase-multilingual-mpnet-base-v2` (768),
   `hiiamsid/sentence_similarity_spanish_es` (768), `voyage-3` (1024) y `text-embedding-3-small`
   (1536). También acepta un directorio local con un modelo (`Path.is_dir()`).
 - **Producción:** `intfloat/multilingual-e5-base`, en CPU (`device="cpu"`). Todas las filas
   embebidas tienen el mismo `embedding_model`.
-- **Texto embebido:** solo `contenido` (no el título); e5 trunca a 512 tokens (≈ 350 palabras,
-  ver `docs/eval_embedders.md`).
+- **Texto embebido (desde el 2026-11-14): la nota completa, en fragmentos con el título.** Antes
+  se embebía solo `contenido` y e5 truncaba en silencio a 512 tokens: el 66 % de las notas
+  indexadas perdía texto (mediana, 38 % de la nota) y el título no entraba al vector. Ahora
+  (`femiscraper/embeddings/fragmentos.py`):
+  1. `texto_para_indexar` quita el relleno conocido: el pie del canal de WhatsApp de Todo Jujuy,
+     las etiquetas «Temas relacionados» de Somos Jujuy y las oraciones repetidas de 25 caracteres
+     o más. Reduce el texto a indexar del corpus a casi la mitad. **No modifica
+     `noticias.contenido`.**
+  2. `fragmentar` parte el texto en ventanas de 440 tokens que avanzan de a 220, medidas con el
+     tokenizador del modelo. Una nota que cabe en una ventana queda en un solo fragmento.
+  3. A cada fragmento se le antepone el título (hasta 48 tokens) y se guarda un vector por
+     fragmento en `noticia_fragmentos`. Ningún fragmento supera los 512 tokens del modelo.
 - `EmbeddingPipeline` valida que `embedder.dim == EMBEDDING_DIM` (la columna es `vector(768)`): los
-  modelos de 1024 y 1536 dimensiones fallan con un error que pide una migración. Lotes de 32;
-  cada vector se persiste en un savepoint; si falla un lote se corta la corrida.
+  modelos de 1024 y 1536 dimensiones fallan con un error que pide una migración. Lotes de 32
+  notas; los fragmentos de cada nota se persisten juntos en un savepoint; si falla un lote se corta
+  la corrida.
+- **Hilos de CPU:** el modelo local corre con `EMBEDDING_THREADS` hilos (2 por defecto). El
+  servidor se reinició solo el 2026-11-14 bajo una carga sostenida de 6 núcleos; el reindexado
+  completo se hace desde otra máquina (§ 13.3).
 
 ### 8.2 Retrieval
 
 - `Retriever.retrieve(query, filtros)`: `embed_query` → `NoticiaRepository.buscar_por_similitud` →
   `RetrievalResult` (`docs` con `rank` y `distancia`, `duracion_ms`, `embedder_model`).
-- Distancia coseno (`<=>` de pgvector) sobre `embedding IS NOT NULL`, orden ascendente, `LIMIT
-  top_k` (1–100 en el `Retriever`).
+- Con `FRAGMENTOS_ACTIVOS=true` (producción): distancia coseno (`<=>` de pgvector) sobre
+  `noticia_fragmentos`. Cada nota aparece una sola vez, con la distancia de su fragmento más
+  cercano. Como varios de los fragmentos más cercanos pueden ser de la misma nota, se piden
+  `top_k × 4` (mínimo 40) y se agrupa; si no alcanza se duplica el límite. La consulta usa la
+  búsqueda iterativa de pgvector (`hnsw.iterative_scan = relaxed_order`) para que los filtros
+  selectivos devuelvan `top_k` completo. `top_k` va de 1 a 100 en el `Retriever`.
+- Con `FRAGMENTOS_ACTIVOS=false`: comportamiento anterior sobre `noticias.embedding`.
+- La firma de `buscar_por_similitud` y la respuesta del MCP no cambiaron: siguen devolviendo
+  notas completas, no fragmentos.
 - `RAGFilters`: `clasificacion` (validada contra `relevante`, `irrelevante`, `sin_clasificar`),
-  `fuente`, `fecha_desde`, `fecha_hasta`. Como solo las relevantes tienen embedding, el índice es,
-  en la práctica, el conjunto de relevantes.
+  `fuente`, `fecha_desde`, `fecha_hasta`. Como solo las relevantes se indexan, el índice es, en la
+  práctica, el conjunto de relevantes.
 
 ### 8.3 Resultados de la evaluación (F4/F5, 2026-10-12)
 
@@ -510,6 +556,24 @@ pooling (`docs/eval_retrieval.md`):
 - El híbrido no mejora con significancia (MRR +0,045, p = 0,54): diferido en el ADR 0003.
 - Los modelos comerciales (`voyage-3`, `text-embedding-3-small`) se excluyeron de la evaluación
   (`docs/eval_embedders.md` § "Excluidos del plan original").
+
+### 8.4 Indexado de la nota completa (2026-11-14)
+
+Mismo modelo, mismas 23 consultas, corpus congelado de 202 relevantes (4 de las 206 originales se
+corrigieron después). Detalle en `docs/eval_retrieval.md` § 10.
+
+| Sistema | MRR | P@5 | R@5 | nDCG@5 |
+|---|---:|---:|---:|---:|
+| e5, nota truncada (índice anterior) | 0,558 | 0,296 | 0,422 | 0,474 |
+| e5, nota truncada + título | 0,629 | 0,313 | 0,444 | 0,519 |
+| **e5, nota completa en fragmentos + título + limpieza (índice desplegado)** | **0,669** | **0,339** | **0,469** | **0,549** |
+
+- Contra el índice anterior: MRR +0,112 (p = 0,049) y nDCG@5 +0,075 (p = 0,003), bootstrap pareado.
+- El índice desplegado, consultado por el mismo camino que el MCP, da exactamente los números de
+  la evaluación fuera de línea.
+- La configuración de fragmentos se eligió entre 14 variantes sobre las mismas 23 consultas, así
+  que esas cifras son optimistas; lo que se sostiene en las 14 es que todas superan al índice
+  anterior.
 
 ---
 
@@ -581,7 +645,7 @@ instalado). Flags verificados en `main.py`:
 | `sample` | `--n 48`, `--output dataset_labels.csv`, `--seed 42`, `--fuente` | Muestra estratificada para etiquetar |
 | `train` | `--csv dataset_labels.csv`, `--label-col etiqueta`, `--output models/classifier.joblib`, `--cv 5` | Entrena la capa 1 e imprime métricas de CV. **Nota:** `--cv` se parsea pero el trainer usa 5 folds fijos |
 | `classify` | `--model models/classifier.joblib`, `--batch-size 256`, `--dry-run` | Capa 1 sobre `sin_clasificar` |
-| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run` | Embeddings de relevantes pendientes |
+| `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run`, `--reindexar`, `--threads`, `--ruta-modelo` | Indexa las relevantes pendientes (nota completa en fragmentos). `--reindexar` regenera los fragmentos de todas; `--ruta-modelo` carga los pesos desde un directorio sin cambiar el nombre registrado |
 | `search` | `query`; `--top-k 5`; `--fuente` (repetible); `--clasificacion` (repetible); `--fecha-desde`, `--fecha-hasta` (`YYYY-MM-DD`); `--model`; `--output json\|text` (default `json`) | Retrieval desde la terminal |
 | `extraer` | `--model`, `--umbral`, `--limit`, `--dry-run`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
 | `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--batch-size 256`, `--classifier-model models/classifier.joblib` | Las 4 etapas en secuencia |
@@ -606,6 +670,9 @@ también corre.)
 | `DELAY_PAGINA` | float | `3.0` | Espera entre páginas (s) |
 | `EMBEDDING_MODEL` | str | `intfloat/multilingual-e5-base` | Modelo de embeddings |
 | `EMBEDDING_DIM` | int | `768` | Dimensión; debe coincidir con la columna `vector(768)` |
+| `FRAGMENTOS_ACTIVOS` | bool | `false` | Búsqueda sobre `noticia_fragmentos`. **En producción: `true`** (en el `.env` del servidor). En `false` se usa el vector único anterior |
+| `EMBEDDING_THREADS` | int | `2` | Tope de hilos de CPU del modelo local |
+| `EMBEDDING_MODEL_PATH` | str | vacío | Directorio con los pesos del modelo (`scripts/setup_e5_model.sh`); el nombre registrado sigue siendo `EMBEDDING_MODEL` |
 | `MCP_HOST` | str | `0.0.0.0` | Bind del MCP |
 | `MCP_PORT` | int | `8001` | Puerto del MCP |
 | `MCP_PATH` | str | `/mcp` | Path HTTP Streamable |
@@ -662,9 +729,9 @@ el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el p
 | Contenedor | Estado | Imagen construida | Notas |
 |---|---|---|---|
 | `femiscraper-postgres-1` | Up, healthy | — | `127.0.0.1:5432` |
-| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-10-25 | Recreado el 2026-10-25 con `exponer-tipo-caso-mcp` (antes: 2026-10-12, y antes 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
+| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-11-14 | Recreado el 2026-11-14 con `indexar-notas-fragmentadas` y `FRAGMENTOS_ACTIVOS=true` (antes: 2026-10-25, 2026-10-12 y 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
 | `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
-| `ingest-job` (efímero) | — | 2026-09-08 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
+| `ingest-job` (efímero) | — | 2026-11-14 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
 
 > [!success] Resuelto el 2026-10-12: imagen del MCP desactualizada respecto del schema
 > La imagen anterior de `femiscraper-femiscraper-mcp` (2026-08-16) era previa a las migraciones
@@ -750,6 +817,22 @@ regresión (`tests/test_scheduler_config.py`, `tests/test_compose_db_url.py`,
   Mordor es producción (`tests/test_no_deja_basura.py` documenta un caso).
 - Backups: `scripts/backup_db.sh [dir]` (`pg_dump` formato custom) y `scripts/restore_db.sh
   <archivo>` (`pg_restore --clean`).
+- **No correr en Mordor cargas sostenidas de CPU** (reindexar el corpus, evaluar modelos): el
+  2026-11-14 una evaluación con 6 núcleos reinició el servidor a los 5 minutos y tiró todos los
+  servicios. El reindexado completo se hace desde otra máquina, contra la base por túnel SSH:
+
+  ```bash
+  ssh -f -N -L 5433:127.0.0.1:5432 mordor
+  # DB_URL apuntando a localhost:5433 con la clave del .env del servidor
+  uv run alembic upgrade head                       # si hay migraciones pendientes
+  uv run python -m femiscraper.main embed --reindexar --threads 8 \
+      --ruta-modelo /tmp/multilingual-e5-base       # ~9 min para 2.492 notas en una M4
+  ```
+
+  La ingesta diaria sí indexa en el servidor (pocas notas por corrida) con `EMBEDDING_THREADS=2`.
+- **Volver al índice anterior:** `FRAGMENTOS_ACTIVOS=false` en el `.env` del servidor, recrear el
+  MCP y reiniciar `chatbot-api-1`. Los vectores viejos siguen en `noticias.embedding`, pero las
+  notas ingresadas después del 2026-11-14 no tienen vector viejo.
 
 ---
 
