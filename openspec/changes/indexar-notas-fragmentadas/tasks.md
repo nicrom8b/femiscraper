@@ -57,5 +57,5 @@
 ## 8. Documentación
 
 - [x] 8.1 Actualizar `ARCHITECTURE.md` y `README.md` (índice por fragmentos, flag, reindexado)
-- [ ] 8.2 Actualizar la sección 4.3 del informe del TF y agregar la limitación correspondiente en el capítulo 6
-- [ ] 8.3 Abrir un cambio posterior para eliminar `noticias.embedding`, su índice HNSW y el flag `FRAGMENTOS_ACTIVOS`
+- [x] 8.2 Actualizar la sección 4.3 del informe del TF y agregar la limitación correspondiente en el capítulo 6
+- [x] 8.3 Abrir un cambio posterior para eliminar `noticias.embedding`, su índice HNSW y el flag `FRAGMENTOS_ACTIVOS` (propuesta abierta: `eliminar-embedding-por-nota`)
