@@ -41,14 +41,23 @@ métrica de la capa 2 anterior.
 > para ellas. La v5 evalúa **las 73** y además corrige 2 etiquetas doradas mal
 > puestas. Es mejor en todos los ejes, no solo en el F1.
 
-> [!note] Prompt v6 (2026-11-15): sin regresión en la clasificación
+> [!note] Prompt v6 (2026-11-15): sin regresión medible en la clasificación
 > La v6 agrega la jurisdicción (`fuera_de_jujuy`) y no cambia las definiciones
-> de `tipo_caso`. Reevaluada contra las 73 doradas con
-> `openai/deepseek-v4.1-flash`: F1 macro **0.926**, `femicidio` P 0.962 / R
-> 0.962, `tentativa` P 1.000 / R 0.810, `contexto` P 0.857 / R 1.000. Las filas
-> de `femicidio` y `tentativa` de la matriz son idénticas a las de la v5. La
-> diferencia son dos notas de `contexto` sin respuesta (cobertura 0.973): una
-> abstención y un error de tokens agotados del proveedor, no un cambio de clase.
+> de `tipo_caso`. Se reevaluó dos veces contra las 73 doradas con
+> `openai/deepseek-v4.1-flash` (la v5 se midió con `deepseek-v4-flash`):
+>
+> | Corrida | F1 macro | Cobertura | Diferencia con la v5 |
+> |---|---:|---:|---|
+> | 1 | 0.926 | 0.973 | Dos notas de `contexto` sin respuesta: una abstención y un error de tokens agotados |
+> | 2 | 0.914 | 1.000 | Una nota de `contexto` predicha como `tentativa` |
+>
+> Los cinco errores restantes son los mismos de la v5 en las dos corridas (tres
+> `tentativa` → `contexto`, una `tentativa` → `femicidio`, un `femicidio` →
+> `contexto`). La abstención de la primera corrida no se repitió: es variación
+> del modelo. La única nota inestable es la 65 del dataset («Madre e hijo irán a
+> juicio por un caso de trata de persona», `contexto`): error de tokens en la
+> primera corrida y `tentativa` en la segunda. Con una sola nota y un cambio
+> simultáneo de versión del modelo no se puede atribuir al prompt.
 
 ### Matriz de confusión v5 (real → predicho; orden: femicidio, tentativa, contexto)
 
