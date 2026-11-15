@@ -3,7 +3,7 @@
 **Fecha:** 2026-08-30
 **Change:** `add-tipo-caso-llm`
 **Modelo:** `openai/deepseek-v4-flash` vía OpenCode Go (`https://opencode.ai/zen/go/v1`)
-**Prompt:** versionado en `data/prompt_ufem.md` (v2, recalibrado)
+**Prompt:** versionado en `data/prompt_ufem.md` (v6 desde el 2026-11-15: agrega la jurisdicción; la clasificación es la de la v5)
 **Temperatura:** 0.1
 
 ---
@@ -143,6 +143,34 @@ esos 49 todavía colapsan: *Tamara Fierro* / *Tamara Soledad Fierro*, *Daniela
 Mamaní* / *Daniela Araceli Mamani*, y un campo con tres víctimas dentro
 (*"Lara Gutiérrez, Morena Verdi y Brenda del Castillo"*). El orden real de casos
 es **40 y pico**. `femicidios_confirmados()` cuenta **notas**, no casos.
+
+## Jurisdicción (`fuera_de_jujuy`, 2026-11-15)
+
+Los medios jujeños cubren también hechos de otras provincias. Hasta el
+2026-11-15 el prompt pedía dejar esas notas sin marcar y nada las distinguía en
+el corpus. Desde el cambio `marcar-fuera-de-jujuy` se conservan y se marcan:
+
+| `fuera_de_jujuy` | Significado |
+|---|---|
+| `true` | El hecho que cubre la nota ocurrió fuera de la provincia de Jujuy |
+| `false` | Ocurrió en Jujuy |
+| `NULL` | Sin determinar: la nota no fue evaluada, o el texto no permite ubicar el hecho |
+
+- Cuenta **el lugar del hecho**, no el del juicio ni el origen de la víctima.
+- Vale para `femicidio`, `tentativa` y `contexto`; queda en `NULL` en `no_aplica`
+  y en las abstenciones.
+- `NULL` no se trata como «fuera»: el filtro `fuera_de_jujuy=false` del servidor
+  MCP devuelve las notas en `false` y en `NULL`.
+- La capa 2 lo completa en la misma llamada que el `tipo_caso` (prompt v6). Las
+  notas ya extraídas se completaron con el comando `jurisdiccion`, que usa un
+  prompt corto (`data/prompt_jurisdiccion.md`) y no toca `tipo_caso` ni los
+  campos UFEM. La definición del campo es la misma en los dos prompts.
+
+```bash
+uv run python -m femiscraper.main jurisdiccion --dry-run
+uv run python -m femiscraper.main jurisdiccion --limit 20
+uv run python -m femiscraper.main jurisdiccion            # 4 llamadas en paralelo
+```
 
 ## Reproducibilidad / auditoría
 

@@ -137,6 +137,12 @@ uv run python -m femiscraper.main extraer --force
 uv run python -m femiscraper.main extraer --reset-llm --dry-run
 uv run python -m femiscraper.main extraer --reset-llm
 
+# Completar la jurisdicción (fuera_de_jujuy) en notas ya extraídas; no toca
+# tipo_caso ni UFEM. true = hecho fuera de Jujuy, false = en Jujuy, NULL = sin
+# determinar (nunca se trata como "fuera"). Ver docs/capa2-llm.md.
+uv run python -m femiscraper.main jurisdiccion --dry-run
+uv run python -m femiscraper.main jurisdiccion --limit 20
+
 # Re-evaluar contra las 73 doradas (tras editar data/prompt_ufem.md):
 uv run python scripts/evaluar_capa2.py --json /tmp/eval_capa2.json
 ```

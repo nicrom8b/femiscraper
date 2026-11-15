@@ -10,7 +10,8 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
 1. Decidir el `tipo_caso` de la noticia.
 2. Si corresponde, extraer los campos UFEM (víctima, agresor, vínculo, modalidad,
    lugar, estado judicial).
-3. Reportar tu confianza.
+3. Indicar si el hecho ocurrió fuera de la provincia de Jujuy (`fuera_de_jujuy`).
+4. Reportar tu confianza.
 
 ## Definiciones de `tipo_caso`
 
@@ -97,9 +98,9 @@ Para `contexto`, todos los campos UFEM van en `null` / listas vacías.
   `sin_dato`.
 - `lugar_tipo`: `vivienda` | `via_publica` | `lugar_de_trabajo` | `descampado` |
   `otro` | `sin_dato`.
-- `departamento` / `municipio`: de Jujuy si aplica; si el hecho es fuera de
-  Jujuy pero cubierto por un medio jujeño, indicá la localidad y si es relevante
-  dejalo igual (el corpus lo documenta).
+- `departamento` / `municipio`: departamento y localidad donde ocurrió el
+  hecho. Si ocurrió fuera de Jujuy, indicá igual la localidad y marcá
+  `fuera_de_jujuy: true` (ver más abajo).
 - `denuncias_previas`: `true` si el texto menciona denuncias previas o medidas
   restrictivas contra el agresor; `false` si lo descarta; `null` si no se sabe.
 - `estado_judicial`: `en_investigacion` | `imputado` | `procesado` |
@@ -107,11 +108,42 @@ Para `contexto`, todos los campos UFEM van en `null` / listas vacías.
 - Flags interseccionales (`victima_menor`, `victima_trans`, `victima_pueblo_orig`,
   `victima_migrante`): `true`/`false`/`null` según lo que diga el texto.
 
+## Jurisdicción (`fuera_de_jujuy`)
+
+Los medios de Jujuy también publican hechos de otras provincias y de otros
+países. Esas notas se conservan, pero hay que marcarlas. Completá
+`fuera_de_jujuy` para **todo** `tipo_caso` (`femicidio`, `tentativa` y
+`contexto`):
+
+- `true`: el hecho que cubre la nota ocurrió **fuera de la provincia de Jujuy**
+  (otra provincia argentina u otro país).
+- `false`: ocurrió **en Jujuy**. Los barrios, localidades y departamentos
+  jujeños cuentan como Jujuy aunque el texto no nombre la provincia (Alto
+  Comedero, Palpalá, Perico, San Pedro de Jujuy, Libertador General San Martín,
+  La Quiaca, Humahuaca, Tilcara).
+- `null`: el texto no permite saber dónde ocurrió, o la nota no trata un hecho
+  con lugar (una estadística nacional, una ley, una columna de opinión).
+
+Cuenta **el lugar del hecho**, no el lugar del juicio, ni dónde vive o nació la
+víctima, ni dónde se publicó la nota:
+
+- Una mujer jujeña asesinada en Salta → `true`.
+- Un femicidio ocurrido en Jujuy cuyo acusado fue detenido en otra provincia →
+  `false`.
+- Una marcha o un pronunciamiento **en Jujuy** por un caso de otra provincia →
+  `false` (el hecho que cubre la nota es el de Jujuy).
+- Una nota sobre un caso de Buenos Aires, Chaco o Catamarca, sin ningún hecho
+  en Jujuy → `true`.
+
+No adivines: que el medio sea jujeño no alcanza para responder `false`. Si no
+hay ningún lugar en el texto, respondé `null`. Un hecho fuera de Jujuy **no** es
+motivo de duda sobre el `tipo_caso` ni de `requiere_revision`.
+
 ## Abstención
 
 - `confianza`: número entre 0 y 1 con tu certeza sobre la clasificación.
 - `requiere_revision`: `true` si `confianza` es baja o si hay ambigüedad real
-  (p.ej. "posible femicidio" sin confirmar, hecho fuera de Jujuy dudoso).
+  (p.ej. "posible femicidio" sin confirmar).
   `false` cuando el caso es claro.
 
 > [!important] No confundas rechazo con duda
@@ -130,6 +162,7 @@ forma:
   "tipo_caso": "femicidio",
   "confianza": 0.95,
   "requiere_revision": false,
+  "fuera_de_jujuy": false,
   "victima": "María García",
   "victima_edad": 42,
   "agresor": "Juan Pérez",

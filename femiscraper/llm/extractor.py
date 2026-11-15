@@ -13,7 +13,7 @@ import uuid
 from typing import Any
 
 from femiscraper.config import settings
-from femiscraper.llm.prompt import cargar_prompt
+from femiscraper.llm.prompt import cargar_prompt, cargar_prompt_jurisdiccion
 from femiscraper.llm.schemas import ResultadoExtraccion
 
 TEXTO_AYUDA_KEY = "OPENCODE_GO_API_KEY en .env (o `opencode auth login`)."
@@ -132,6 +132,34 @@ class ExtractorLLM:
             resultado.tipo_caso = None
             resultado.requiere_revision = True
         return resultado
+
+    def ubicar(self, titulo: str, contenido: str) -> bool | None:
+        """Decide solo la jurisdicción de una nota ya tipificada.
+
+        Devuelve True si el hecho ocurrió fuera de Jujuy, False si ocurrió en
+        Jujuy y None si el texto no permite determinarlo. Usa un prompt corto:
+        no reclasifica ni extrae campos UFEM.
+        """
+        usuario = f"Título: {titulo}\n\nContenido:\n{contenido}"
+        try:
+            respuesta = self._pedir(
+                [
+                    {"role": "system", "content": cargar_prompt_jurisdiccion()},
+                    {"role": "user", "content": usuario},
+                ]
+            )
+        except ExtractorError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - error del proveedor
+            raise ExtractorError(f"Fallo la llamada al LLM: {exc}") from exc
+
+        datos = self._extraer_json(respuesta)
+        if not isinstance(datos, dict) or "fuera_de_jujuy" not in datos:
+            raise ExtractorError("La respuesta no trae `fuera_de_jujuy`.")
+        valor = datos["fuera_de_jujuy"]
+        if valor is not None and not isinstance(valor, bool):
+            raise ExtractorError(f"`fuera_de_jujuy` fuera de schema: {valor!r}")
+        return valor
 
     def extraer_batch(
         self, noticias: list[tuple[int, str, str]]

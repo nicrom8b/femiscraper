@@ -15,6 +15,9 @@ class NoticiaSnippet(BaseModel):
     # clasificó o si el modelo se abstuvo (entonces requiere_revision=True).
     tipo_caso: str | None = None
     requiere_revision: bool = False
+    # True: el hecho ocurrió fuera de la provincia de Jujuy. False: en Jujuy.
+    # None: sin determinar (no se trata como "fuera").
+    fuera_de_jujuy: bool | None = None
     snippet: str
 
     @field_validator("snippet")
@@ -62,6 +65,9 @@ class EstadisticasOut(BaseModel):
     fecha_desde: date | None = None
     fecha_hasta: date | None = None
     total: int
+    # Notas relevantes según el lugar del hecho: fuera_de_jujuy, en_jujuy,
+    # sin_determinar.
+    por_jurisdiccion: dict[str, int] = {}
     por_clasificacion: dict[str, int]
     por_fuente: dict[str, int]
     por_departamento: dict[str, int]

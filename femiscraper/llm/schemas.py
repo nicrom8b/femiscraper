@@ -37,6 +37,9 @@ class ResultadoExtraccion(BaseModel):
     tipo_caso: TipoCaso | None = None
     confianza: float = Field(ge=0.0, le=1.0)
     requiere_revision: bool = False
+    # True = el hecho ocurrió fuera de Jujuy; False = en Jujuy; None = el texto
+    # no permite determinarlo. Vale para los tres tipos de nota.
+    fuera_de_jujuy: bool | None = None
 
     victima: str | None = None
     victima_edad: int | None = None

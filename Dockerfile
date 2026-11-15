@@ -43,6 +43,7 @@ COPY models ./models
 # 'extraer' del ingest muere con FileNotFoundError adentro del contenedor. Se copia el
 # archivo suelto y no data/ entero para no meter data/snapshots (3 MB) en la imagen.
 COPY data/prompt_ufem.md ./data/prompt_ufem.md
+COPY data/prompt_jurisdiccion.md ./data/prompt_jurisdiccion.md
 
 ENTRYPOINT ["uv", "run"]
 CMD ["python", "-m", "femiscraper.main", "--help"]

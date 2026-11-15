@@ -462,6 +462,29 @@ def cmd_extraer(args: argparse.Namespace) -> None:
         print(format_resumen_extraccion(resumen))
 
 
+def cmd_jurisdiccion(args: argparse.Namespace) -> None:
+    """Completa `fuera_de_jujuy` en las notas ya tipificadas (reproceso)."""
+    from femiscraper.llm.batch import (
+        format_resumen_jurisdiccion,
+        marcar_jurisdiccion_pendientes,
+    )
+    from femiscraper.llm.extractor import ExtractorError
+
+    with SessionLocal() as session:
+        if args.dry_run:
+            pendientes = NoticiaRepository(session).cola_jurisdiccion(limit=args.limit)
+            print(f"Noticias sin jurisdicción: {len(pendientes)}")
+            return
+        try:
+            resumen = marcar_jurisdiccion_pendientes(
+                session, limit=args.limit, hilos=args.hilos, model=args.model
+            )
+        except (ExtractorError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+        print(format_resumen_jurisdiccion(resumen))
+
+
 def _ingest_stage_scrape() -> dict[str, int]:
     scrapers = _build_scrapers(list(_SCRAPER_FACTORIES))
     runner = ScraperRunner(scrapers, SessionLocal)
@@ -622,6 +645,16 @@ def main() -> None:
     p_extraer.add_argument("--todas", action="store_true", help="Incluir todas las relevantes (default: solo sin tipo_caso)")
     p_extraer.add_argument("--reset-llm", action="store_true", dest="reset_llm", help="Devolver a la cola lo extraido por el LLM (no toca las manuales) y salir")
     p_extraer.set_defaults(func=cmd_extraer)
+
+    p_jur = sub.add_parser(
+        "jurisdiccion",
+        help="Completar fuera_de_jujuy en las notas ya tipificadas (no toca tipo_caso ni UFEM)",
+    )
+    p_jur.add_argument("--model", default=None, help="Modelo LLM (default: settings.LLM_MODEL)")
+    p_jur.add_argument("--limit", type=int, default=None, help="Máximo de noticias a procesar")
+    p_jur.add_argument("--hilos", type=int, default=4, help="Llamadas al LLM en paralelo (default: 4)")
+    p_jur.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar las pendientes")
+    p_jur.set_defaults(func=cmd_jurisdiccion)
 
     p_ingest = sub.add_parser("ingest", help="Orquestar pipeline scrape -> classify -> embed")
     p_ingest.add_argument("--retries", type=int, default=1, help="Reintentos por stage (default: %(default)s)")

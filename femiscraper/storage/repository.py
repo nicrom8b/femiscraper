@@ -12,6 +12,9 @@ from femiscraper.config import settings
 from femiscraper.storage.models import Noticia, NoticiaFragmento
 from femiscraper.storage.schemas import Agresor, Lugar, Victima
 
+# Tipos de nota que llevan marca de jurisdicción (`fuera_de_jujuy`).
+TIPOS_CON_JURISDICCION = ("femicidio", "tentativa", "contexto")
+
 
 class GuardarResult(str, Enum):
     GUARDADA = "guardada"
@@ -260,8 +263,24 @@ class NoticiaRepository:
             )
             return {str(k): int(v) for k, v in self._session.execute(stmt).all() if v}
 
+        # Jurisdicción de las relevantes: las irrelevantes no la tienen.
+        fila = self._session.execute(
+            aplicar_rango(
+                select(
+                    func.count(Noticia.id).filter(Noticia.fuera_de_jujuy.is_(True)),
+                    func.count(Noticia.id).filter(Noticia.fuera_de_jujuy.is_(False)),
+                    func.count(Noticia.id).filter(Noticia.fuera_de_jujuy.is_(None)),
+                ).where(Noticia.clasificacion == "relevante")
+            )
+        ).one()
+
         return {
             "total": int(total),
+            "por_jurisdiccion": {
+                "fuera_de_jujuy": int(fila[0]),
+                "en_jujuy": int(fila[1]),
+                "sin_determinar": int(fila[2]),
+            },
             "por_clasificacion": contar_por(Noticia.clasificacion),
             "por_fuente": contar_por(Noticia.fuente),
             "por_departamento": contar_por(Noticia.departamento),
@@ -343,8 +362,32 @@ class NoticiaRepository:
             noticia.llm_model = None
             noticia.llm_fecha_extraccion = None
             noticia.requiere_revision = None
+            noticia.fuera_de_jujuy = None
         self._session.flush()
         return len(noticias)
+
+    def cola_jurisdiccion(self, limit: int | None = None) -> list[Noticia]:
+        """Relevantes ya tipificadas que todavía no tienen jurisdicción."""
+        stmt = (
+            select(Noticia)
+            .where(
+                Noticia.clasificacion == "relevante",
+                Noticia.tipo_caso.in_(TIPOS_CON_JURISDICCION),
+                Noticia.fuera_de_jujuy.is_(None),
+            )
+            .order_by(Noticia.fecha.desc(), Noticia.id.desc())
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(self._session.scalars(stmt))
+
+    def marcar_fuera_de_jujuy(self, id: int, valor: bool | None) -> None:
+        """Escribe solo la jurisdicción; no toca tipo_caso ni los campos UFEM."""
+        noticia = self._session.get(Noticia, id)
+        if noticia is None:
+            raise ValueError(f"noticia con id={id} no existe")
+        noticia.fuera_de_jujuy = valor
+        self._session.flush()
 
     def persistir_extraccion(
         self,
@@ -358,6 +401,7 @@ class NoticiaRepository:
         agresores: list[Agresor] | None = None,
         lugares: list[Lugar] | None = None,
         campos_ufem: dict | None = None,
+        fuera_de_jujuy: bool | None = None,
         force: bool = False,
     ) -> None:
         """Persiste un resultado de extracción LLM en una transacción.
@@ -395,6 +439,11 @@ class NoticiaRepository:
         noticia.requiere_revision = requiere_revision
         noticia.llm_model = llm_model
         noticia.llm_fecha_extraccion = datetime.now(timezone.utc)
+        # La jurisdicción vale para cualquier nota del tema, no solo para los
+        # casos; en un rechazo o una abstención no significa nada.
+        noticia.fuera_de_jujuy = (
+            fuera_de_jujuy if tipo_caso in TIPOS_CON_JURISDICCION else None
+        )
 
         # Los campos UFEM describen un caso concreto. Sobre `contexto` o
         # `no_aplica` el modelo los llena inventando (medido: nombres de victima
@@ -423,6 +472,7 @@ class NoticiaRepository:
         tipo_caso: list[str] | None = None,
         limit: int = 50,
         offset: int = 0,
+        fuera_de_jujuy: bool | None = None,
     ) -> list[Noticia]:
         # Desempate por id: sin él, las noticias del mismo día pueden repetirse
         # o perderse entre páginas.
@@ -433,7 +483,8 @@ class NoticiaRepository:
             .offset(offset)
         )
         stmt = _aplicar_filtros_listado(
-            stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso
+            stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso,
+            fuera_de_jujuy,
         )
         return list(self._session.scalars(stmt))
 
@@ -445,10 +496,12 @@ class NoticiaRepository:
         fecha_hasta: date | None = None,
         clasificacion: list[str] | None = None,
         tipo_caso: list[str] | None = None,
+        fuera_de_jujuy: bool | None = None,
     ) -> int:
         stmt = _aplicar_filtros_listado(
             select(func.count(Noticia.id)),
             fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso,
+            fuera_de_jujuy,
         )
         return self._session.scalar(stmt) or 0
 
@@ -505,7 +558,20 @@ def _aplicar_filtros_similitud(stmt, filtros: dict | None):
         stmt = stmt.where(Noticia.fecha <= filtros["fecha_hasta"])
     if "tipo_caso" in filtros:
         stmt = stmt.where(_condicion_tipo_caso(filtros["tipo_caso"]))
+    if filtros.get("fuera_de_jujuy") is not None:
+        stmt = stmt.where(_condicion_fuera_de_jujuy(filtros["fuera_de_jujuy"]))
     return stmt
+
+
+def _condicion_fuera_de_jujuy(fuera: bool):
+    """`True`: solo las marcadas fuera de Jujuy. `False`: todo menos esas.
+
+    Una nota sin determinar (NULL) no se trata como "fuera": los medios son
+    jujeños y excluirla por duda haría perder casos locales.
+    """
+    if fuera:
+        return Noticia.fuera_de_jujuy.is_(True)
+    return Noticia.fuera_de_jujuy.is_not(True)
 
 
 def _condicion_tipo_caso(tipo_caso: list[str]):
@@ -525,7 +591,8 @@ def _condicion_tipo_caso(tipo_caso: list[str]):
 
 
 def _aplicar_filtros_listado(
-    stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso
+    stmt, fuente, departamento, fecha_desde, fecha_hasta, clasificacion, tipo_caso,
+    fuera_de_jujuy=None,
 ):
     if fuente is not None:
         stmt = stmt.where(Noticia.fuente == fuente)
@@ -539,4 +606,6 @@ def _aplicar_filtros_listado(
         stmt = stmt.where(Noticia.clasificacion.in_(clasificacion))
     if tipo_caso is not None:
         stmt = stmt.where(_condicion_tipo_caso(tipo_caso))
+    if fuera_de_jujuy is not None:
+        stmt = stmt.where(_condicion_fuera_de_jujuy(fuera_de_jujuy))
     return stmt

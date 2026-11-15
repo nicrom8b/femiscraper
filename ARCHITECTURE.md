@@ -162,7 +162,7 @@ femiscraper/
 ├── embeddings/          Embedder (ABC), LocalEmbedder, VoyageEmbedder, OpenAIEmbedder, pipeline
 ├── rag/                 Retriever, RAGFilters; eval/ (BM25, métricas IR, carga del eval set)
 └── mcp_server/          server (FastMCP + /health), deps, schemas (Pydantic)
-alembic/versions/        migraciones 0001–0008
+alembic/versions/        migraciones 0001–0010
 scripts/                 evaluaciones, calibración, backup/restore, crontab, setup del modelo
 data/                    prompt_ufem.md, rag_eval_set.yaml, eval_generacion.json
 docs/                    resultados, ADRs, postmortems, protocolos (índice: docs/README.md)
@@ -340,6 +340,7 @@ Definida en `femiscraper/storage/models.py`; el schema se crea **solo** con Alem
 | Capa 2 | `tipo_caso` | `tipo_caso_enum`: `femicidio`, `tentativa`, `contexto`, `no_aplica` | sí | extraer / etiquetado manual |
 | | `score_tipo_caso` | `FLOAT` (confianza del LLM) | sí | extraer |
 | | `requiere_revision` | `BOOLEAN` (duda del LLM) | sí | extraer |
+| | `fuera_de_jujuy` | `BOOLEAN`: el hecho ocurrió fuera de la provincia; `NULL` = sin determinar | sí | extraer / jurisdiccion |
 | | `llm_model` | `VARCHAR(100)` | sí | extraer (NULL = etiqueta manual) |
 | | `llm_fecha_extraccion` | `TIMESTAMPTZ` | sí | extraer |
 | Entidades | `victimas`, `agresores`, `lugares` | `JSONB` (listas de objetos `{nombre, edad?}`, `{nombre}`, `{nombre, tipo?}`) | sí | extraer (solo `femicidio`/`tentativa`) |
@@ -400,6 +401,7 @@ reemplazan todos juntos (`NoticiaRepository.guardar_fragmentos`). Estado en prod
 | `0007_no_aplica_y_revision` | 2026-08-30 | Valor `no_aplica` en `tipo_caso_enum`; columna `requiere_revision`. Separa rechazo de duda |
 | `0008_limpiar_ufem_sin_caso` | 2026-08-30 | Limpieza de datos: borra UFEM/entidades de notas que no son `femicidio`/`tentativa` (el LLM había inventado nombres). Irreversible por diseño |
 | `0009_noticia_fragmentos` | 2026-11-14 | Tabla `noticia_fragmentos` con su índice HNSW. No toca los datos de `noticias` |
+| `0010_fuera_de_jujuy` | 2026-11-15 | Columna `fuera_de_jujuy`: marca las notas sobre hechos de otras provincias, que se conservan en el corpus |
 
 Producción está en `0008`.
 
@@ -455,7 +457,7 @@ estadístico y este volumen de anotación (`docs/subclasificador-tipo-caso.md`).
 | Cliente | LiteLLM `completion`, `temperature=0.1`, `max_tokens=4096`, `timeout=LLM_TIMEOUT` (120 s), `num_retries=LLM_NUM_RETRIES` (2) | `llm/extractor.py` |
 | Headers | `x-opencode-session` aleatorio por request + `User-Agent: femiscraper/1.0` (exigidos por el proveedor desde 2026-09-07) | ídem |
 | Prompt | `data/prompt_ufem.md`, versionado en git (copiado a la imagen `serve`) | `llm/prompt.py`, `Dockerfile` |
-| Salida | JSON validado con `ResultadoExtraccion` (Pydantic): `tipo_caso`, `confianza`, `requiere_revision`, víctima, edad, agresor, vínculo, modalidad, lugar, departamento, municipio, denuncias previas, estado judicial, 4 flags interseccionales | `llm/schemas.py` |
+| Salida | JSON validado con `ResultadoExtraccion` (Pydantic): `tipo_caso`, `confianza`, `requiere_revision`, `fuera_de_jujuy`, víctima, edad, agresor, vínculo, modalidad, lugar, departamento, municipio, denuncias previas, estado judicial, 4 flags interseccionales | `llm/schemas.py` |
 | Umbral de confianza | `LLM_UMBRAL_CONFIANZA` = 0,6: por debajo, `tipo_caso = NULL` y `requiere_revision = true` | `config.py`; `.env` de producción |
 | Set de evaluación | 73 noticias doradas (26 `femicidio`, 21 `tentativa`, 26 `contexto`, tras corregir 2 etiquetas) | `docs/capa2-llm.md` |
 | **Resultado vigente (prompt v5)** | **F1 macro 0,928**; precisión `femicidio` 0,962; recall `tentativa` 0,810; cobertura 100 %; 0 rechazos erróneos | `docs/capa2-llm.md` |

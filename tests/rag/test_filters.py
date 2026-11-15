@@ -43,3 +43,9 @@ def test_tipo_caso_invalido_lanza_error():
 def test_to_repo_dict_incluye_tipo_caso():
     f = RAGFilters(tipo_caso=["femicidio", "tentativa"])
     assert f.to_repo_dict() == {"tipo_caso": ["femicidio", "tentativa"]}
+
+
+def test_to_repo_dict_incluye_fuera_de_jujuy_solo_si_se_pide():
+    assert RAGFilters(fuera_de_jujuy=False).to_repo_dict() == {"fuera_de_jujuy": False}
+    assert RAGFilters(fuera_de_jujuy=True).to_repo_dict() == {"fuera_de_jujuy": True}
+    assert "fuera_de_jujuy" not in RAGFilters().to_repo_dict()

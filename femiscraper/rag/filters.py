@@ -18,6 +18,9 @@ class RAGFilters:
     fecha_desde: date | None = None
     fecha_hasta: date | None = None
     tipo_caso: Sequence[str] | None = None
+    # True: solo las notas marcadas fuera de Jujuy. False: todas menos esas
+    # (incluye las que están sin determinar). None: no filtra.
+    fuera_de_jujuy: bool | None = None
 
     def __post_init__(self) -> None:
         if self.fecha_desde is not None and self.fecha_hasta is not None:
@@ -42,6 +45,8 @@ class RAGFilters:
             d["fecha_hasta"] = self.fecha_hasta
         if self.tipo_caso is not None:
             d["tipo_caso"] = list(self.tipo_caso)
+        if self.fuera_de_jujuy is not None:
+            d["fuera_de_jujuy"] = self.fuera_de_jujuy
         return d
 
 

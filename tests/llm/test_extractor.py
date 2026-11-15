@@ -184,3 +184,53 @@ def test_la_llamada_al_llm_lleva_timeout(extractor, monkeypatch):
     assert capturado["timeout"] > 0
     # reintentos del proveedor ante fallo transitorio
     assert capturado.get("num_retries", 0) >= 1
+
+
+def test_extraer_lee_fuera_de_jujuy(extractor, monkeypatch):
+    def fake_completion(**kwargs):
+        return _RespuestaFalsa(
+            '{"tipo_caso": "femicidio", "confianza": 0.9, "fuera_de_jujuy": true}'
+        )
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    r = extractor.extraer("Femicidio en Chaco", "ocurrió en Resistencia")
+    assert r.fuera_de_jujuy is True
+
+
+def test_extraer_sin_fuera_de_jujuy_queda_en_none(extractor, monkeypatch):
+    def fake_completion(**kwargs):
+        return _RespuestaFalsa('{"tipo_caso": "contexto", "confianza": 0.9}')
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    assert extractor.extraer("Marcha", "texto").fuera_de_jujuy is None
+
+
+@pytest.mark.parametrize(
+    "respuesta, esperado",
+    [
+        ('{"fuera_de_jujuy": true}', True),
+        ('{"fuera_de_jujuy": false}', False),
+        ('{"fuera_de_jujuy": null}', None),
+        ('```json\n{"fuera_de_jujuy": true}\n```', True),
+    ],
+)
+def test_ubicar_devuelve_los_tres_estados(extractor, monkeypatch, respuesta, esperado):
+    visto = {}
+
+    def fake_completion(**kwargs):
+        visto["system"] = kwargs["messages"][0]["content"]
+        return _RespuestaFalsa(respuesta)
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    assert extractor.ubicar("Título", "Contenido") is esperado
+    # usa el prompt corto, no el de la capa 2
+    assert "Prompt de jurisdicción" in visto["system"]
+
+
+@pytest.mark.parametrize(
+    "respuesta", ['{"otra_cosa": 1}', '{"fuera_de_jujuy": "si"}', "no es json"]
+)
+def test_ubicar_rechaza_respuestas_fuera_de_schema(extractor, monkeypatch, respuesta):
+    monkeypatch.setattr("litellm.completion", lambda **kw: _RespuestaFalsa(respuesta))
+    with pytest.raises(ExtractorError):
+        extractor.ubicar("Título", "Contenido")

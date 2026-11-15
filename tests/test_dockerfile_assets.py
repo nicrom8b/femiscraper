@@ -25,7 +25,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 DOCKERFILE = RAIZ / "Dockerfile"
 
 # Assets fuera del paquete que el runtime de la imagen `serve` lee en disco
-ASSETS_DE_RUNTIME = ("data/prompt_ufem.md",)
+ASSETS_DE_RUNTIME = ("data/prompt_ufem.md", "data/prompt_jurisdiccion.md")
 
 
 def _stage(nombre: str) -> str:

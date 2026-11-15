@@ -19,6 +19,7 @@ def make_noticia():
             "score_clasificacion": 0.95,
             "tipo_caso": "femicidio",
             "requiere_revision": False,
+            "fuera_de_jujuy": None,
             "victimas": [{"nombre": "A"}],
             "agresores": [{"nombre": "B"}],
             "lugares": [{"nombre": "San Pedro"}],

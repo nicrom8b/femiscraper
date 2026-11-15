@@ -92,6 +92,10 @@ class Noticia(Base):
     lugar_tipo = Column(String(100), nullable=True)
     departamento = Column(String(100), nullable=True)
     municipio = Column(String(100), nullable=True)
+    # Jurisdicción del hecho que cubre la nota: True = ocurrió fuera de la
+    # provincia, False = en Jujuy, NULL = sin determinar (no evaluada, o el
+    # texto no permite ubicarlo). NULL nunca se trata como "fuera".
+    fuera_de_jujuy = Column(Boolean, nullable=True)
     denuncias_previas = Column(Boolean, nullable=True)
     estado_judicial = Column(
         SAEnum(

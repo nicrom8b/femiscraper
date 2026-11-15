@@ -161,3 +161,19 @@ def test_listar_limit_offset_fuera_de_rango_tool_error(monkeypatch, kwargs):
 
     with pytest.raises(ToolError, match="limit|offset"):
         asyncio.run(server.listar_por_filtros(**kwargs))
+
+
+def test_listar_fuera_de_jujuy_llega_al_repo_y_al_resultado(paged_repo, make_noticia):
+    paged_repo.make = staticmethod(lambda **kw: make_noticia(fuera_de_jujuy=True, **kw))
+    result = asyncio.run(server.listar_por_filtros(fuera_de_jujuy=False, limit=2))
+
+    assert dict(paged_repo.calls)["listar"]["fuera_de_jujuy"] is False
+    assert dict(paged_repo.calls)["contar"]["fuera_de_jujuy"] is False
+    assert result.docs[0].fuera_de_jujuy is True
+
+
+def test_listar_sin_fuera_de_jujuy_no_filtra(paged_repo):
+    result = asyncio.run(server.listar_por_filtros(limit=2))
+
+    assert dict(paged_repo.calls)["listar"]["fuera_de_jujuy"] is None
+    assert result.docs[0].fuera_de_jujuy is None

@@ -56,3 +56,32 @@ def test_prompt_incluye_crimenes_de_odio_en_el_alcance():
     """
     prompt = cargar_prompt()
     assert "odio" in prompt.lower()
+
+
+def test_prompt_define_la_jurisdiccion_por_el_lugar_del_hecho():
+    """Las notas de otras provincias se conservan y se marcan.
+
+    La redacción anterior pedía dejarlas sin marcar («dejalo igual»), lo que
+    contradecía el criterio de alcance.
+    """
+    prompt = cargar_prompt()
+    assert "fuera_de_jujuy" in prompt
+    assert "lugar del hecho" in prompt
+    assert "dejalo igual" not in prompt
+    # el campo figura en el ejemplo de salida
+    assert '"fuera_de_jujuy": false' in prompt
+
+
+def test_prompt_de_jurisdiccion_comparte_la_definicion():
+    from femiscraper.llm.prompt import cargar_prompt_jurisdiccion
+
+    corto = cargar_prompt_jurisdiccion()
+    assert '{"fuera_de_jujuy": true}' in corto
+    # la definición es la misma en los dos prompts
+    for frase in (
+        "ocurrió **fuera de la provincia de Jujuy**",
+        "Una mujer jujeña asesinada en Salta → `true`.",
+        "que el medio sea jujeño no alcanza para responder `false`",
+    ):
+        assert frase in corto
+        assert frase in cargar_prompt()

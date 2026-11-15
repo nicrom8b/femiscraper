@@ -80,6 +80,7 @@ def _map_snippet(noticia, max_chars: int = 500) -> NoticiaSnippet:
         tipo_caso=noticia.tipo_caso,
         # NULL en las etiquetas manuales: no están en duda.
         requiere_revision=bool(noticia.requiere_revision),
+        fuera_de_jujuy=getattr(noticia, "fuera_de_jujuy", None),
         snippet=_snippet(noticia, max_chars),
     )
 
@@ -113,6 +114,7 @@ async def buscar_noticias(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     tipo_caso: list[str] | None = None,
+    fuera_de_jujuy: bool | None = None,
 ) -> BusquedaResult:
     """Búsqueda semántica: las `top_k` noticias más parecidas a `query`, por significado.
 
@@ -129,6 +131,14 @@ async def buscar_noticias(
       otras provincias, políticas, estadísticas).
     Para preguntas sobre casos usá `tipo_caso: ["femicidio", "tentativa"]`. Sin
     `tipo_caso` no se filtra por tipo.
+
+    `fuera_de_jujuy`: los medios jujeños también cubren hechos de otras
+    provincias y esas notas están en el corpus, marcadas. Con `false` se
+    excluyen (quedan las de Jujuy y las que no se pudo determinar); con `true`
+    vienen solo las de otras provincias; sin valor no se filtra. Para preguntas
+    sobre Jujuy usá `fuera_de_jujuy: false`. Cada nota trae su propio
+    `fuera_de_jujuy` (`true`, `false` o `null` si no se pudo determinar): no
+    presentes como jujeño un hecho marcado `true`.
 
     Cada resultado es una nota periodística, no un caso: el mismo hecho aparece
     en varias notas. `requiere_revision: true` marca una clasificación dudosa
@@ -147,6 +157,7 @@ async def buscar_noticias(
             fecha_desde=fecha_desde,
             fecha_hasta=fecha_hasta,
             tipo_caso=tipo_caso,
+            fuera_de_jujuy=fuera_de_jujuy,
         )
         result = await asyncio.to_thread(state.retriever.retrieve, query, filtros, top_k)
         docs = [
@@ -206,6 +217,9 @@ async def estadisticas(
 ) -> EstadisticasOut:
     """Cantidad de noticias del corpus por clasificación, fuente y departamento.
 
+    `por_jurisdiccion` reparte las notas relevantes según el lugar del hecho:
+    `fuera_de_jujuy` (otras provincias), `en_jujuy` y `sin_determinar`.
+
     Cuenta notas, no casos: un mismo femicidio suele tener muchas notas, así
     que estos números NO son cantidades de femicidios ni de víctimas. Usala para
     describir el corpus (cobertura por medio o por período), nunca para
@@ -234,6 +248,7 @@ async def listar_por_filtros(
     tipo_caso: list[str] | None = None,
     limit: int = 50,
     offset: int = 0,
+    fuera_de_jujuy: bool | None = None,
 ) -> ListaPaginadaResult:
     """Lista noticias por metadatos, de la más reciente a la más vieja.
 
@@ -252,6 +267,11 @@ async def listar_por_filtros(
     marca una clasificación dudosa. `departamento` es exacto y falta en la
     mayoría de las notas: no lo uses para preguntas sobre toda la provincia.
     `fuente` es un medio; `clasificacion`: relevante, irrelevante, sin_clasificar.
+
+    `fuera_de_jujuy`: el corpus incluye, marcadas, notas sobre hechos de otras
+    provincias. Para enumerar casos de Jujuy pasá `fuera_de_jujuy=false`
+    (excluye las de otras provincias y conserva las que no se pudo determinar);
+    `true` devuelve solo las de otras provincias; sin valor no filtra.
 
     Son notas, no casos: el mismo hecho aparece en varias notas y en varios
     medios. Agrupalas por víctima y fecha antes de responder, y no conviertas
@@ -276,6 +296,7 @@ async def listar_por_filtros(
             fecha_hasta=fecha_hasta,
             clasificacion=clasificacion,
             tipo_caso=tipo_caso,
+            fuera_de_jujuy=fuera_de_jujuy,
         )
         with state.session_factory() as session:
             repo = NoticiaRepository(session)

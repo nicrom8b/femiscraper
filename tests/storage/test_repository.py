@@ -523,6 +523,7 @@ def test_agregados_corpus_vacio(db_session):
 
     assert result == {
         "total": 0,
+        "por_jurisdiccion": {"fuera_de_jujuy": 0, "en_jujuy": 0, "sin_determinar": 0},
         "por_clasificacion": {},
         "por_fuente": {},
         "por_departamento": {},
