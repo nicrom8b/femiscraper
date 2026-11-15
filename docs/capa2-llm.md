@@ -41,6 +41,15 @@ métrica de la capa 2 anterior.
 > para ellas. La v5 evalúa **las 73** y además corrige 2 etiquetas doradas mal
 > puestas. Es mejor en todos los ejes, no solo en el F1.
 
+> [!note] Prompt v6 (2026-11-15): sin regresión en la clasificación
+> La v6 agrega la jurisdicción (`fuera_de_jujuy`) y no cambia las definiciones
+> de `tipo_caso`. Reevaluada contra las 73 doradas con
+> `openai/deepseek-v4.1-flash`: F1 macro **0.926**, `femicidio` P 0.962 / R
+> 0.962, `tentativa` P 1.000 / R 0.810, `contexto` P 0.857 / R 1.000. Las filas
+> de `femicidio` y `tentativa` de la matriz son idénticas a las de la v5. La
+> diferencia son dos notas de `contexto` sin respuesta (cobertura 0.973): una
+> abstención y un error de tokens agotados del proveedor, no un cambio de clase.
+
 ### Matriz de confusión v5 (real → predicho; orden: femicidio, tentativa, contexto)
 
 ```
