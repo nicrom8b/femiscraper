@@ -300,7 +300,7 @@ produce; una página vacía corta el recorrido.
 | `SomosJujuyScraper` | `somosjujuy` | HTML paginado | Fecha en JSON-LD |
 | `JujuyAlMomentoScraper` | `jujuyalmomento` | HTML paginado | Fecha en JSON-LD |
 | `ElSubmarinoScraper` | `elsubmarino` | HTML, 2 tags | `femicidio` + `violencia-de-genero` |
-| `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos. El sitio no publica desde el 2026-11-05 |
+| `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos. **Fuente inactiva desde el 2026-11-05:** el diario dejó de publicar notas en la web y pasó a una edición impresa digital (flipbook de páginas escaneadas, solo para suscriptores). No se scrapea esa edición: requiere una cuenta de suscriptor y OCR, y no hay permiso del diario (decisión de Jorge, 2026-11-22). Las 1.050 notas anteriores (143 relevantes) siguen en el corpus; la ingesta lo informa como aviso |
 | `TodoJujuyScraper` | `todojujuy` | HTML paginado | Fecha en texto ("19 de abril de 2026") |
 | `QuePasaJujuyScraper` | `quepasajujuy` | Botón "Ver más" (POST a `/0/seccion/list/ajax.vnc`; `?page=N` dejó de funcionar el 2026-11-12) | Fecha en español abreviado. **User-Agent propio** (`femiscraper/1.0 (investigación académica UNJu)`): desde el 2026-11-12 el sitio responde 403 a cualquier User-Agent de navegador |
 | `JujuyNoticiasScraper` | `jujuynoticias` | WP REST API | `search=policial` (la categoría `policiales` del sitio está vacía). Fuente marginal: la búsqueda trae casi solo partes institucionales |

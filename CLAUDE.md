@@ -53,7 +53,7 @@ Todos usan `session.verify = False` — los medios tienen certs SSL auto-firmado
 | `somosjujuy` | HTML paginado | Fecha en JSON-LD |
 | `jujuyalmomento` | HTML paginado | Fecha en JSON-LD |
 | `elsubmarino` | HTML paginado | Scraping de **2 tags**: `femicidio` + `violencia-de-genero` |
-| `pregon` | AJAX (`CalledConsultasExternas.php`) | Headers `X-Requested-With` requeridos; IDs pueden ser negativos |
+| `pregon` | AJAX (`CalledConsultasExternas.php`) | Headers `X-Requested-With` requeridos; IDs pueden ser negativos. **Inactiva desde el 2026-11-05** (el diario pasó a una edición impresa digital para suscriptores; no se scrapea) |
 | `todojujuy` | HTML paginado | Fecha en texto español (`"19 de abril de 2026"`) |
 | `quepasajujuy` | POST del botón "Ver más" | Fecha en texto español abreviado. User-Agent propio: el sitio da 403 a los de navegador |
 | `jujuynoticias` | **WP REST API** | `GET /wp-json/wp/v2/posts?search=policial` |

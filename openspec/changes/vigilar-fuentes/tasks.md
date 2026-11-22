@@ -38,3 +38,7 @@
 
 - [x] 5.1 Desplegado el 2026-11-22: `5aeefea` (11:05), `91d01cd` y `54e1c3c` (paginación "Ver más", reintentos y commit parcial). Rebuild de `ingest-job` y `femiscraper-mcp`, MCP recreado con `--no-deps`, `chatbot-api-1` reiniciado; Postgres sin reiniciar
 - [x] 5.2 Recuperación: ingesta manual (21 notas del 19 al 22/11) y backfill `scrape --fuente quepasajujuy --desde 2026-11-12` (64 notas). `quepasajujuy` queda con notas todos los días del 12 al 22/11 (5 a 16 por día); total 903. Ingesta posterior: 11 relevantes nuevas, clasificadas, indexadas y pasadas por la capa 2 (v7): 4 `no_aplica`, 0 abstenciones. El resumen muestra `TOTAL: ok con avisos (2)` (`pregon` 16 días, `jujuynoticias` 37 días)
+
+## 6. Decisión sobre `pregon` (2026-11-22)
+
+- [x] 6.1 Pregón dejó de cargar notas en la web el 05/11 y publica la edición impresa como flipbook en `pregon.com.ar/edicionimpresa/` (12 páginas escaneadas por día, sin texto; el visor exige sesión de suscriptor). Opciones evaluadas: pedir acceso al diario, dejarla inactiva, o usar una suscripción con OCR. Decisión de Jorge: **dejarla como fuente inactiva** y documentarla como limitación del corpus. El scraper queda; el aviso de la ingesta la sigue mostrando por si el diario vuelve a publicar en la web
