@@ -13,6 +13,7 @@ El problema de fondo es otro: `ScraperRunner` atrapa la excepción de cada scrap
 ## What Changes
 
 - **`quepasajujuy`** se identifica como `femiscraper/1.0 (investigación académica UNJu)`. Los otros nueve scrapers mantienen su User-Agent.
+- **`quepasajujuy`** pagina con el botón "Ver más" del sitio (POST a `/0/seccion/list/ajax.vnc` con los datos del `data-url` del botón): desde el mismo rediseño el sitio ignora `?page=N`. Con `--desde` (backfill) no corta en páginas ya guardadas.
 - **`ScrapeStats.error`**: el runner registra el error de cada scraper que falla, en lugar de devolver ceros indistinguibles de "no hubo notas".
 - **Avisos en la ingesta**: la etapa `scrape` informa, por medio, (a) los scrapers que fallaron, con el error, y (b) los medios cuyo hueco sin notas nuevas supera su umbral: el doble del p90 de sus huecos de los últimos 90 días, con un mínimo de `ALERTA_FUENTE_DIAS` (4). Un umbral fijo daría falsos avisos en los medios chicos, que normalmente pasan hasta 10–22 días sin notas. El resumen marca `TOTAL: ok con avisos (N)` y lista cada aviso. La ingesta sigue corriendo y el código de salida no cambia (decisión de Jorge: se informa en el resumen, sin alerta externa).
 

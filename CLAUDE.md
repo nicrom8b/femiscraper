@@ -55,7 +55,7 @@ Todos usan `session.verify = False` — los medios tienen certs SSL auto-firmado
 | `elsubmarino` | HTML paginado | Scraping de **2 tags**: `femicidio` + `violencia-de-genero` |
 | `pregon` | AJAX (`CalledConsultasExternas.php`) | Headers `X-Requested-With` requeridos; IDs pueden ser negativos |
 | `todojujuy` | HTML paginado | Fecha en texto español (`"19 de abril de 2026"`) |
-| `quepasajujuy` | `?page=N` | Fecha en texto español abreviado. User-Agent propio: el sitio da 403 a los de navegador |
+| `quepasajujuy` | POST del botón "Ver más" | Fecha en texto español abreviado. User-Agent propio: el sitio da 403 a los de navegador |
 | `jujuynoticias` | **WP REST API** | `GET /wp-json/wp/v2/posts?search=policial` |
 | `portaldelnorte` | HTML paginado | Dominio: `portaldelnortejujuy.com.ar` (no portaldelnorte.com); fecha desde URL |
 | `jujuyaldia` | **WP REST API** | Categoría policiales id=6; 100 posts/request con contenido embebido |

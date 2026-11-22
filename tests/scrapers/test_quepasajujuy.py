@@ -65,8 +65,7 @@ def test_scrape_saltea_articulo_ya_existente_sin_descargar_detalle():
       </article>
     </body></html>
     """
-    responses_lib.add(responses_lib.GET, f"{LISTADO_URL}?page=1", body=listado_minimal, status=200)
-    responses_lib.add(responses_lib.GET, f"{LISTADO_URL}?page=2", body="<html></html>", status=200)
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado_minimal, status=200)
 
     repo_mock = MagicMock()
     repo_mock.existe.return_value = True
@@ -88,12 +87,7 @@ def test_integracion_guardar_y_deduplicar(db_session, articulo_html, listado_htm
       </article>
     </body></html>
     """
-    responses_lib.add(
-        responses_lib.GET, f"{LISTADO_URL}?page=1", body=listado_minimal, status=200
-    )
-    responses_lib.add(
-        responses_lib.GET, f"{LISTADO_URL}?page=2", body="<html></html>", status=200
-    )
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado_minimal, status=200)
     responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
 
     db_session.execute(delete(Noticia).where(Noticia.url == _ARTICLE_URL))
@@ -126,3 +120,72 @@ def test_usa_user_agent_propio_porque_el_sitio_bloquea_navegadores():
     assert qp._session.headers["User-Agent"] == USER_AGENT_FEMISCRAPER
     assert "Chrome" not in USER_AGENT_FEMISCRAPER and "femiscraper" in USER_AGENT_FEMISCRAPER
     assert otro._session.headers["User-Agent"] == DEFAULT_USER_AGENT
+
+
+_OTRA_URL = "https://www.quepasajujuy.com.ar/policiales/otra-nota/"
+
+
+def _item(url):
+    return f'<article class="item news withlink" data-type="item"><a href="{url}">x</a></article>'
+
+
+@responses_lib.activate
+def test_pagina_con_el_boton_ver_mas(articulo_html):
+    """Desde el 2026-11-12 el sitio ignora ?page=N: se pagina con el POST del botón "Ver más"."""
+    listado = f"""<html><body>
+      {_item(_ARTICLE_URL)}
+      <div data-url="/0/seccion/list/ajax.vnc?id=267&amp;page=1&amp;itemsPerPage=21">
+        <button class="button" id=section-button-listv1 onclick="return site.list.items('listv1')">Ver más</button>
+      </div></body></html>"""
+    mas = f"""{_item(_OTRA_URL)}"""  # sin botón: no hay más páginas
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, f"{BASE_URL}/0/seccion/list/ajax.vnc", body=mas, status=200)
+    responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
+    responses_lib.add(responses_lib.GET, _OTRA_URL, body=articulo_html, status=200)
+
+    scraper = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+    articulos = list(scraper.scrape())
+
+    assert [a.url for a in articulos] == [_ARTICLE_URL, _OTRA_URL]
+    post = next(c.request for c in responses_lib.calls if c.request.method == "POST")
+    assert post.body == "id=267&page=1&itemsPerPage=21"
+
+
+@responses_lib.activate
+def test_la_respuesta_del_ver_mas_trae_el_boton_siguiente(articulo_html):
+    listado = f"""<html><body>{_item(_ARTICLE_URL)}
+      <div data-url="/0/seccion/list/ajax.vnc?id=267&amp;page=1"><button id=section-button-l>Ver más</button></div>
+      </body></html>"""
+    pagina2 = f"""{_item(_OTRA_URL)}<div data-type="button" data-url="/0/seccion/list/ajax.vnc?id=267&amp;page=2"></div>"""
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, f"{BASE_URL}/0/seccion/list/ajax.vnc", body=pagina2, status=200)
+    responses_lib.add(responses_lib.POST, f"{BASE_URL}/0/seccion/list/ajax.vnc", body="", status=200)
+    responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
+    responses_lib.add(responses_lib.GET, _OTRA_URL, body=articulo_html, status=200)
+
+    scraper = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+    list(scraper.scrape())
+
+    posts = [c.request.body for c in responses_lib.calls if c.request.method == "POST"]
+    assert posts == ["id=267&page=1", "id=267&page=2"]
+
+
+@responses_lib.activate
+def test_backfill_sigue_aunque_la_primera_pagina_sea_conocida(articulo_html):
+    """Con --desde no corta en páginas ya guardadas: así se recupera un hueco."""
+    listado = f"""<html><body>{_item(_ARTICLE_URL)}
+      <div data-url="/0/seccion/list/ajax.vnc?id=267&amp;page=1"><button id=section-button-l>Ver más</button></div>
+      </body></html>"""
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, f"{BASE_URL}/0/seccion/list/ajax.vnc", body=_item(_OTRA_URL), status=200)
+    responses_lib.add(responses_lib.GET, _OTRA_URL, body=articulo_html, status=200)
+    repo = MagicMock()
+    repo.existe.side_effect = lambda url: url == _ARTICLE_URL
+
+    diario = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+    assert list(diario.scrape(repo=repo)) == []
+
+    backfill = QuePasaJujuyScraper(
+        fecha_limite=date(2025, 1, 1), fecha_desde=date(2025, 1, 1), delay_articulo=0, delay_pagina=0
+    )
+    assert [a.url for a in backfill.scrape(repo=repo)] == [_OTRA_URL]

@@ -302,7 +302,7 @@ produce; una página vacía corta el recorrido.
 | `ElSubmarinoScraper` | `elsubmarino` | HTML, 2 tags | `femicidio` + `violencia-de-genero` |
 | `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos. El sitio no publica desde el 2026-11-05 |
 | `TodoJujuyScraper` | `todojujuy` | HTML paginado | Fecha en texto ("19 de abril de 2026") |
-| `QuePasaJujuyScraper` | `quepasajujuy` | `?page=N` | Fecha en español abreviado. **User-Agent propio** (`femiscraper/1.0 (investigación académica UNJu)`): desde el 2026-11-12 el sitio responde 403 a cualquier User-Agent de navegador |
+| `QuePasaJujuyScraper` | `quepasajujuy` | Botón "Ver más" (POST a `/0/seccion/list/ajax.vnc`; `?page=N` dejó de funcionar el 2026-11-12) | Fecha en español abreviado. **User-Agent propio** (`femiscraper/1.0 (investigación académica UNJu)`): desde el 2026-11-12 el sitio responde 403 a cualquier User-Agent de navegador |
 | `JujuyNoticiasScraper` | `jujuynoticias` | WP REST API | `search=policial` (la categoría `policiales` del sitio está vacía). Fuente marginal: la búsqueda trae casi solo partes institucionales |
 | `PortalDelNorteScraper` | `portaldelnorte` | HTML paginado | Dominio `portaldelnortejujuy.com.ar` |
 | `JujuyAlDiaScraper` | `jujuyaldia` | WP REST API | Categoría policiales id 6; 100 posts por request |

@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Iterator
@@ -98,12 +99,41 @@ class QuePasaJujuyScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _data_url_ver_mas(self, html: str) -> str | None:
+        """`URL?DATOS` del botón "Ver más" (página inicial o respuesta de un "Ver más")."""
+        soup = BeautifulSoup(html, "html.parser")
+        boton = soup.find(attrs={"data-type": "button", "data-url": True})
+        if boton is not None:
+            return boton["data-url"]
+        boton = soup.find("button", id=re.compile(r"^section-button-"))
+        if boton is not None and boton.parent is not None:
+            return boton.parent.get("data-url")
+        return None
+
+    def _post_ver_mas(self, data_url: str) -> str:
+        url, _, datos = data_url.partition("?")
+        respuesta = self._session.post(
+            urljoin(BASE_URL, url),
+            data=datos,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=self.timeout,
+        )
+        respuesta.raise_for_status()
+        return respuesta.text
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
-        page = 1
+        # Desde el 2026-11-12 el sitio ignora `?page=N` (devuelve siempre la
+        # primera página). Se pagina como el botón "Ver más": POST de los datos
+        # de su `data-url`; cada respuesta trae notas y el `data-url` siguiente.
+        # En backfill (`--desde`) no se corta en una página ya guardada: el
+        # hueco a recuperar puede estar debajo. Se corta por fecha (`piso`).
+        backfill = self.fecha_desde is not None
+        html_listado = self._get(LISTADO_URL)
         seen: set[str] = set()
         while True:
-            url_pagina = f"{LISTADO_URL}?page={page}"
-            html_listado = self._get(url_pagina)
             urls = self._parse_listado(html_listado)
             new_urls = [u for u in urls if u not in seen]
             if not new_urls:
@@ -125,7 +155,10 @@ class QuePasaJujuyScraper(BaseScraper):
                     break
                 yield raw
 
-            if parar or (repo is not None and pagina_toda_conocida):
+            if parar or (not backfill and repo is not None and pagina_toda_conocida):
                 break
-            page += 1
+            data_url = self._data_url_ver_mas(html_listado)
+            if not data_url:
+                break
             time.sleep(self.delay_pagina)
+            html_listado = self._post_ver_mas(data_url)
