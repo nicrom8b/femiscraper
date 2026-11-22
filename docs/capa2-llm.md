@@ -3,7 +3,7 @@
 **Fecha:** 2026-08-30
 **Change:** `add-tipo-caso-llm`
 **Modelo:** `openai/deepseek-v4-flash` vía OpenCode Go (`https://opencode.ai/zen/go/v1`)
-**Prompt:** versionado en `data/prompt_ufem.md` (v6 desde el 2026-11-15: agrega la jurisdicción; la clasificación es la de la v5. v7 evaluada el 2026-11-22, pendiente de despliegue)
+**Prompt:** versionado en `data/prompt_ufem.md` (v6 desde el 2026-11-15: agrega la jurisdicción; la clasificación es la de la v5. v7 desde el 2026-11-22 10:48: la muerte de una mujer en la atención obstétrica va a duda)
 **Temperatura:** 0.1
 
 ---
@@ -59,7 +59,7 @@ métrica de la capa 2 anterior.
 > primera corrida y `tentativa` en la segunda. Con una sola nota y un cambio
 > simultáneo de versión del modelo no se puede atribuir al prompt.
 
-> [!note] Prompt v7 (2026-11-22, no desplegado): muerte de una mujer en la atención obstétrica → duda
+> [!note] Prompt v7 (desplegado el 2026-11-22 10:48, `ad91327`): muerte de una mujer en la atención obstétrica → duda
 > La v7 manda a duda (`tipo_caso: null` + `requiere_revision: true`) la muerte de una mujer en su
 > atención obstétrica o reproductiva con denuncia, imputación o reclamo de justicia, incluidas las
 > notas de seguimiento (regla 11 del protocolo, sesión B1 del 12/10: «revisión humana caso por
