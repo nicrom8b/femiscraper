@@ -68,21 +68,28 @@ class BaseScraper(ABC):
     def scrape(self) -> Iterator[RawArticle]:
         """Yield artículos uno a uno; nunca acumula en memoria."""
 
-    def _get(self, url: str) -> str:
+    def _con_reintentos(self, metodo: str, url: str, **kwargs) -> str:
         last_error: Exception | None = None
         for backoff in [0, *_RETRY_BACKOFFS]:
             if backoff > 0:
                 time.sleep(backoff)
             try:
-                response = self._session.get(url, timeout=self.timeout)
+                response = self._session.request(metodo, url, timeout=self.timeout, **kwargs)
                 response.raise_for_status()
                 time.sleep(self.delay_articulo + random.uniform(0, 0.5))
                 return response.text
             except requests.RequestException as e:
                 last_error = e
         raise RuntimeError(
-            f"GET falló tras {len(_RETRY_BACKOFFS)} reintentos: {url}"
+            f"{metodo} falló tras {len(_RETRY_BACKOFFS)} reintentos: {url}"
         ) from last_error
+
+    def _get(self, url: str) -> str:
+        return self._con_reintentos("GET", url)
+
+    def _post(self, url: str, **kwargs) -> str:
+        """POST con los mismos reintentos que `_get` (p.ej. paginación por AJAX)."""
+        return self._con_reintentos("POST", url, **kwargs)
 
     def _get_optional(self, url: str) -> "requests.Response | None":
         """GET sin reintentos que devuelve None ante 404/error.

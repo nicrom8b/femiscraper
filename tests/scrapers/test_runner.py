@@ -210,3 +210,30 @@ def test_scraper_que_falla_queda_identificado_con_su_error(patched_repo):
     assert stats["roto"].error == "RuntimeError: GET falló tras 3 reintentos: https://x"
     assert stats["bien"].error is None
     assert stats["bien"].guardadas == 1
+
+
+def test_si_el_scraper_falla_a_mitad_se_confirma_lo_ya_guardado(patched_repo):
+    """Un corte de red al final de un backfill no debe descartar lo recorrido."""
+    patched_repo(_mock_repo([GuardarResult.GUARDADA, GuardarResult.GUARDADA]))
+    session = MagicMock()
+
+    def scrape(repo=None):
+        yield _raw(url="http://x.com/1")
+        yield _raw(url="http://x.com/2")
+        raise RuntimeError("Connection aborted")
+
+    scraper = _mock_scraper("s", [])
+    scraper.scrape.side_effect = scrape
+
+    class _Ctx:
+        def __enter__(self):
+            return session
+
+        def __exit__(self, *exc):
+            return False
+
+    [stats] = ScraperRunner([scraper], lambda: _Ctx()).run()
+
+    assert stats.guardadas == 2
+    assert stats.error == "RuntimeError: Connection aborted"
+    session.commit.assert_called_once()

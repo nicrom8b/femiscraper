@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from femiscraper.pipeline.cleaner import clean_text
@@ -70,7 +71,16 @@ class ScraperRunner:
         try:
             with self._session_factory() as session:
                 repo = NoticiaRepository(session)
-                self._scrape_into(scraper, repo, stats)
+                try:
+                    self._scrape_into(scraper, repo, stats)
+                except SQLAlchemyError:
+                    raise
+                except Exception as exc:
+                    # Falló el scraper (red, HTML), no la base: lo ya guardado
+                    # vale y se confirma. Antes se descartaba todo el recorrido
+                    # y el conteo de `guardadas` mentía.
+                    logger.exception("Error ejecutando scraper %s", scraper.fuente)
+                    stats.error = f"{type(exc).__name__}: {exc}"
                 session.commit()
         except Exception as exc:
             logger.exception("Error ejecutando scraper %s", scraper.fuente)

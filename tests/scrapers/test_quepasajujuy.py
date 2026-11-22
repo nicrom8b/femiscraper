@@ -189,3 +189,25 @@ def test_backfill_sigue_aunque_la_primera_pagina_sea_conocida(articulo_html):
         fecha_limite=date(2025, 1, 1), fecha_desde=date(2025, 1, 1), delay_articulo=0, delay_pagina=0
     )
     assert [a.url for a in backfill.scrape(repo=repo)] == [_OTRA_URL]
+
+
+@responses_lib.activate
+def test_el_post_ver_mas_reintenta_si_el_servidor_corta(articulo_html, monkeypatch):
+    import requests
+
+    import femiscraper.scrapers.base as base
+
+    monkeypatch.setattr(base, "_RETRY_BACKOFFS", [0, 0, 0])
+    listado = f"""<html><body>{_item(_ARTICLE_URL)}
+      <div data-url="/0/seccion/list/ajax.vnc?id=267&amp;page=1"><button id=section-button-l>Ver más</button></div>
+      </body></html>"""
+    ajax = f"{BASE_URL}/0/seccion/list/ajax.vnc"
+    responses_lib.add(responses_lib.GET, LISTADO_URL, body=listado, status=200)
+    responses_lib.add(responses_lib.POST, ajax, body=requests.ConnectionError("Remote end closed connection"))
+    responses_lib.add(responses_lib.POST, ajax, body=_item(_OTRA_URL), status=200)
+    responses_lib.add(responses_lib.GET, _ARTICLE_URL, body=articulo_html, status=200)
+    responses_lib.add(responses_lib.GET, _OTRA_URL, body=articulo_html, status=200)
+
+    scraper = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0, delay_pagina=0)
+
+    assert [a.url for a in scraper.scrape()] == [_ARTICLE_URL, _OTRA_URL]

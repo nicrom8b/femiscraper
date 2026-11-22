@@ -28,6 +28,7 @@
 - [x] 3b.1 La corrida manual del 2026-11-22 11:06 recuperó solo 21 notas (del 19 al 22/11): el sitio ignora `?page=N` desde el mismo rediseño y devuelve siempre la primera página. Paginación nueva: el POST del botón "Ver más" (`data-url` → `/0/seccion/list/ajax.vnc`), verificada contra el sitio hasta el 07/11
 - [x] 3b.2 Modo backfill (`scrape --desde`): no corta en páginas ya guardadas, para recuperar el hueco del 12 al 18/11
 - [x] 3b.3 Tests (paginación por "Ver más", botón siguiente en la respuesta, backfill) y suite completa: 614
+- [x] 3b.4 El primer backfill informó 42 guardadas y no persistió ninguna: el servidor cortó la conexión en un POST de "Ver más" (`RemoteDisconnected`), que no tenía reintentos, y el runner hizo rollback de todo el recorrido. Arreglo: `BaseScraper._post` con los mismos reintentos que `_get`, y el runner confirma lo ya guardado cuando falla el scraper (no cuando falla la base). Tests de ambos; suite completa: 616
 
 ## 4. Docs
 

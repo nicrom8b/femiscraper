@@ -112,17 +112,15 @@ class QuePasaJujuyScraper(BaseScraper):
 
     def _post_ver_mas(self, data_url: str) -> str:
         url, _, datos = data_url.partition("?")
-        respuesta = self._session.post(
+        # El servidor a veces corta la conexión: mismos reintentos que un GET.
+        return self._post(
             urljoin(BASE_URL, url),
             data=datos,
             headers={
                 "Content-Type": "application/x-www-form-urlencoded",
                 "X-Requested-With": "XMLHttpRequest",
             },
-            timeout=self.timeout,
         )
-        respuesta.raise_for_status()
-        return respuesta.text
 
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
         # Desde el 2026-11-12 el sitio ignora `?page=N` (devuelve siempre la
