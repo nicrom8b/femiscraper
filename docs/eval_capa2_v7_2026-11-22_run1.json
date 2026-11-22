@@ -1,0 +1,337 @@
+{
+  "modelo": "openai/deepseek-v4.1-flash",
+  "umbral": 0.6,
+  "metricas": {
+    "n": 73,
+    "n_abstenciones": 1,
+    "n_no_aplica": 0,
+    "cobertura": 0.9863013698630136,
+    "precision_por_clase": {
+      "femicidio": 0.9615384615384616,
+      "tentativa": 1.0,
+      "contexto": 0.8620689655172413
+    },
+    "recall_por_clase": {
+      "femicidio": 0.9615384615384616,
+      "tentativa": 0.8095238095238095,
+      "contexto": 1.0
+    },
+    "f1_macro": 0.9274004098565501,
+    "matriz_confusion": [
+      [
+        25,
+        0,
+        1
+      ],
+      [
+        1,
+        17,
+        3
+      ],
+      [
+        0,
+        0,
+        25
+      ]
+    ],
+    "clases": [
+      "femicidio",
+      "tentativa",
+      "contexto"
+    ]
+  },
+  "predicciones": [
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.82
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.82
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": null,
+      "confianza": 0.35
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.7
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.88
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.84
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.99
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.99
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.72
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.85
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.93
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.93
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.92
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.92
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.72
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.82
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.7
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.97
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.86
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.9
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.92
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.96
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.98
+    },
+    {
+      "tipo_caso": "femicidio",
+      "confianza": 0.95
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.88
+    },
+    {
+      "tipo_caso": "tentativa",
+      "confianza": 0.88
+    },
+    {
+      "tipo_caso": "contexto",
+      "confianza": 0.92
+    }
+  ]
+}

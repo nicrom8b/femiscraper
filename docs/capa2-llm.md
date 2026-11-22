@@ -3,7 +3,7 @@
 **Fecha:** 2026-08-30
 **Change:** `add-tipo-caso-llm`
 **Modelo:** `openai/deepseek-v4-flash` vía OpenCode Go (`https://opencode.ai/zen/go/v1`)
-**Prompt:** versionado en `data/prompt_ufem.md` (v6 desde el 2026-11-15: agrega la jurisdicción; la clasificación es la de la v5)
+**Prompt:** versionado en `data/prompt_ufem.md` (v6 desde el 2026-11-15: agrega la jurisdicción; la clasificación es la de la v5. v7 evaluada el 2026-11-22, pendiente de despliegue)
 **Temperatura:** 0.1
 
 ---
@@ -58,6 +58,37 @@ métrica de la capa 2 anterior.
 > juicio por un caso de trata de persona», `contexto`): error de tokens en la
 > primera corrida y `tentativa` en la segunda. Con una sola nota y un cambio
 > simultáneo de versión del modelo no se puede atribuir al prompt.
+
+> [!note] Prompt v7 (2026-11-22, no desplegado): muerte de una mujer en la atención obstétrica → duda
+> La v7 manda a duda (`tipo_caso: null` + `requiere_revision: true`) la muerte de una mujer en su
+> atención obstétrica o reproductiva con denuncia, imputación o reclamo de justicia, incluidas las
+> notas de seguimiento (regla 11 del protocolo, sesión B1 del 12/10: «revisión humana caso por
+> caso»). Aclara que el ejemplo de `no_aplica` «muerte de un bebé en un hospital» no la cubre. El
+> resto de las definiciones no cambia. Dos corridas contra las 73 doradas (v1 congelado) con
+> `openai/deepseek-v4.1-flash`, umbral 0,6 (`docs/eval_capa2_v7_2026-11-22_run{1,2}.json`):
+>
+> | Corrida | F1 macro | P `femicidio` | R `tentativa` | Cobertura | Rechazos erróneos |
+> |---|---:|---:|---:|---:|---:|
+> | 1 | 0.927 | 0.962 | 0.810 | 0.986 (1 abstención) | 0 |
+> | 2 | 0.928 | 0.962 | 0.810 | 1.000 | 0 |
+>
+> Los cinco errores son los mismos de la v5 y la v6 (tres `tentativa` → `contexto`, una
+> `tentativa` → `femicidio`, un `femicidio` → `contexto`); la abstención de la corrida 1 es una
+> nota de `contexto`. Ninguna dorada es de violencia obstétrica, así que la regla no se ejercita
+> en este conjunto: se probó en seco sobre notas de producción (sin escribir):
+>
+> | Nota | v6 | v7 |
+> |---|---|---|
+> | 34528 Yamila Chaves (pedido de justicia) | `no_aplica` 0,90 | duda |
+> | 35997 Yamila Cháves (marcha) | `no_aplica` 0,82 | duda |
+> | 52990 Caso Yamila Chávez (junta médica) | `contexto` 0,82 | duda |
+> | 67645 muerte de un bebé (control) | `no_aplica` | `no_aplica` |
+> | 71142 muerte de una beba, madre detenida (control) | `no_aplica` | `no_aplica` |
+> | 74970 necrosis tras implante anticonceptivo, sin muerte | `no_aplica` | `contexto` con revisión |
+>
+> Efecto colateral: la 74970 (violencia reproductiva sin muerte, fuera del alcance de la regla)
+> dejó de ser rechazo. La v7 rige para lo que entra después de desplegarla: las notas ya
+> procesadas no se reclasifican solas (se corrigen con `revisar-capa2`).
 
 ### Matriz de confusión v5 (real → predicho; orden: femicidio, tentativa, contexto)
 
