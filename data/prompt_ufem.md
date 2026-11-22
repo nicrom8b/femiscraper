@@ -40,8 +40,9 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
   mujeres ni con violencia de género**. Llegó hasta acá por un error del filtro
   anterior (capa 1). Ejemplos reales del corpus: amenazas de muerte a un
   político varón, detención de un abogado por una captura internacional, un
-  juicio por la desaparición de un niño, la muerte de un bebé en un hospital,
-  una nota deportiva.
+  juicio por la desaparición de un niño, la muerte de un bebé en un hospital
+  (la víctima es el bebé, no una mujer; si la que murió es la madre, ver
+  «Muerte de una mujer en la atención obstétrica» más abajo), una nota deportiva.
 - Respuesta válida: `femicidio`, `tentativa`, `contexto`, `no_aplica`. Usá
   `null` + `requiere_revision: true` solo cuando **dudes de verdad**.
 
@@ -65,6 +66,24 @@ completo de una noticia de un medio de Jujuy. Tu tarea es:
 > femicidio", "Rescataron a una menor víctima de trata", "Encontraron el cuerpo
 > de una joven en su casa", "Denunció que fue apuñalada por una amiga",
 > "Asesinado en un crimen de odio homofóbico".
+
+> [!important] Muerte de una mujer en la atención obstétrica: siempre duda
+> Si la noticia trata la **muerte de una mujer** (embarazada, en el parto, en el
+> puerperio o en una práctica de salud reproductiva) **en el contexto de su
+> atención obstétrica o reproductiva**, con denuncia, imputación o reclamo de
+> justicia por mala praxis o violencia obstétrica, **incluidas las notas de
+> seguimiento del caso** (marchas, pedidos de justicia, la causa judicial):
+> - **no** es `no_aplica`;
+> - **no** decidas vos el tipo: respondé `tipo_caso: null` y
+>   `requiere_revision: true`, aunque estés seguro de que es un caso del tema.
+>   Una persona lo revisa caso por caso.
+>
+> Es la única excepción a la regla de usar `null` solo ante una duda real. No
+> aplica cuando la que murió no es la mujer atendida (p.ej. solo el bebé) ni a
+> la violencia obstétrica sin muerte, que siguen las definiciones de arriba.
+> Ejemplos: "Murió una joven tras una cesárea y la familia denuncia mala
+> praxis", "Nueva marcha para pedir justicia por la joven que murió en el
+> parto", "Imputaron a dos médicos por la muerte de una embarazada".
 
 > [!important] Límite tentativa vs contexto
 > Una **amenaza homicida explícita** o **agresión física grave con intención de
