@@ -34,4 +34,4 @@
 
 ## 6. Seguimiento
 
-- [ ] 6.1 Corregir el MCP para que no deje transacciones abiertas tras cada consulta (cerrar o hacer rollback de la sesión por request); hasta entonces, migraciones con `lock_timeout`
+- [x] 6.1 Corregir el MCP para que no deje transacciones abiertas tras cada consulta: `da06635` (una sesión por request), desplegado el 2026-11-22; verificado sin `idle in transaction` tras la prueba de humo

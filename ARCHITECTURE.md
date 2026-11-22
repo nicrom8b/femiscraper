@@ -732,13 +732,18 @@ el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el p
 | `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
 | `ingest-job` (efímero) | — | 2026-11-22 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
 
-> [!warning] El MCP deja transacciones abiertas (`idle in transaction`) — detectado el 2026-11-22
+> [!success] Resuelto el 2026-11-22: el MCP dejaba transacciones abiertas (`idle in transaction`)
 > Después de atender una consulta, el MCP deja su conexión `idle in transaction` con un lock de
 > lectura sobre `noticias`. No afecta las búsquedas, pero **bloquea cualquier migración que pida un
 > lock exclusivo** (y, mientras la migración espera, encola las consultas nuevas). En el despliegue
 > de la `0011` la migración quedó esperando; se resolvió reiniciando el MCP (la migración hizo
-> rollback completo) y relanzándola enseguida. Hasta corregirlo: **aplicar migraciones con
-> `PGOPTIONS="-c lock_timeout=5s"`** y, si falla por lock, reiniciar el MCP y reintentar.
+> rollback completo) y relanzándola enseguida.
+>
+> Causa: `buscar_noticias` reutilizaba una sesión única creada al arrancar (y la compartía entre
+> hilos). Corregido en `da06635`: una sesión por request (`Retriever.con_repo`), con tests de
+> regresión contra Postgres (`tests/mcp_server/test_sesiones.py`). Desplegado el mismo día:
+> tras una consulta del chatbot las conexiones quedan `idle`. Se mantiene como buena práctica
+> aplicar migraciones con `PGOPTIONS="-c lock_timeout=5s"`.
 
 > [!success] Resuelto el 2026-10-12: imagen del MCP desactualizada respecto del schema
 > La imagen anterior de `femiscraper-femiscraper-mcp` (2026-08-16) era previa a las migraciones
