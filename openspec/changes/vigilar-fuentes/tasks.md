@@ -34,7 +34,7 @@
 
 - [x] 4.1 `ARCHITECTURE.md` (medios, resumen de la ingesta, incidente), `CLAUDE.md` (tabla de scrapers)
 
-## 5. Despliegue (requiere OK de Jorge)
+## 5. Despliegue (OK de Jorge el 2026-11-22)
 
-- [ ] 5.1 Rebuild de `ingest-job` y `femiscraper-mcp`; recrear el MCP y reiniciar el chatbot
-- [ ] 5.2 Corrida manual de la ingesta (`docker compose run --rm --no-deps ingest-job`): `quepasajujuy` guarda notas y el resumen muestra los avisos de `pregon` y `jujuynoticias`
+- [x] 5.1 Desplegado el 2026-11-22: `5aeefea` (11:05), `91d01cd` y `54e1c3c` (paginación "Ver más", reintentos y commit parcial). Rebuild de `ingest-job` y `femiscraper-mcp`, MCP recreado con `--no-deps`, `chatbot-api-1` reiniciado; Postgres sin reiniciar
+- [x] 5.2 Recuperación: ingesta manual (21 notas del 19 al 22/11) y backfill `scrape --fuente quepasajujuy --desde 2026-11-12` (64 notas). `quepasajujuy` queda con notas todos los días del 12 al 22/11 (5 a 16 por día); total 903. Ingesta posterior: 11 relevantes nuevas, clasificadas, indexadas y pasadas por la capa 2 (v7): 4 `no_aplica`, 0 abstenciones. El resumen muestra `TOTAL: ok con avisos (2)` (`pregon` 16 días, `jujuynoticias` 37 días)
