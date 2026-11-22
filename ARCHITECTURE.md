@@ -341,7 +341,8 @@ Definida en `femiscraper/storage/models.py`; el schema se crea **solo** con Alem
 | | `score_tipo_caso` | `FLOAT` (confianza del LLM) | sí | extraer |
 | | `requiere_revision` | `BOOLEAN` (duda del LLM) | sí | extraer |
 | | `fuera_de_jujuy` | `BOOLEAN`: el hecho ocurrió fuera de la provincia; `NULL` = sin determinar | sí | extraer / jurisdiccion |
-| | `llm_model` | `VARCHAR(100)` | sí | extraer (NULL = etiqueta manual) |
+| | `tipo_caso_origen` | `VARCHAR(10)`: `llm` \| `manual` (CHECK, default `llm`) | no | extraer / `revisar-capa2`. `manual` = corrección humana, que la capa 2 no pisa sin `--force` (migración `0012`) |
+| | `llm_model` | `VARCHAR(100)` | sí | extraer (NULL en las correcciones manuales) |
 | | `llm_fecha_extraccion` | `TIMESTAMPTZ` | sí | extraer |
 | Entidades | `victimas`, `agresores`, `lugares` | `JSONB` (listas de objetos `{nombre, edad?}`, `{nombre}`, `{nombre, tipo?}`) | sí | extraer (solo `femicidio`/`tentativa`) |
 | UFEM | `contexto_femicida` | `contexto_femicida_enum` (default `sin_clasificar`) | no | — (ver nota) |
@@ -388,6 +389,16 @@ reemplazan todos juntos (`NoticiaRepository.guardar_fragmentos`). Estado en prod
 2026-11-14: 6.034 fragmentos de 2.492 notas (2,4 por nota; 750 notas con un solo fragmento, máximo
 23), 58 MB con índices.
 
+### 6.1 ter Tabla `revisiones_capa2` (auditoría de la revisión humana)
+
+Una fila por revisión de la capa 2 (`revisar-capa2 corregir|confirmar`); solo se agregan filas.
+Guarda el estado anterior de la nota (`clasificacion`, `tipo_caso`, `fuera_de_jujuy`,
+`llm_model`, `score_tipo_caso`, `requiere_revision`), el nuevo, la acción (`corregir` |
+`confirmar`), el **origen de la revisión** (`muestra_aleatoria` con su `semilla`,
+`cola_priorizada` o `puntual`), `revisado_por` (no se publica), `nota` y `revisado_at`. El
+estado anterior permite contar una corrección como error del modelo; el origen separa la tasa
+de rechazos erróneos sin sesgo (muestra aleatoria) de la cola priorizada.
+
 ### 6.2 Migraciones
 
 | Revisión | Fecha | Cambio |
@@ -402,8 +413,10 @@ reemplazan todos juntos (`NoticiaRepository.guardar_fragmentos`). Estado en prod
 | `0008_limpiar_ufem_sin_caso` | 2026-08-30 | Limpieza de datos: borra UFEM/entidades de notas que no son `femicidio`/`tentativa` (el LLM había inventado nombres). Irreversible por diseño |
 | `0009_noticia_fragmentos` | 2026-11-14 | Tabla `noticia_fragmentos` con su índice HNSW. No toca los datos de `noticias` |
 | `0010_fuera_de_jujuy` | 2026-11-15 | Columna `fuera_de_jujuy`: marca las notas sobre hechos de otras provincias, que se conservan en el corpus |
+| `0011_drop_embedding_nota` | 2026-11-22 | Elimina `noticias.embedding` y su índice HNSW (el índice vive en `noticia_fragmentos`). Downgrade recrea la estructura vacía |
+| `0012_revision_capa2` | 2026-11-22 | Columna `tipo_caso_origen` (backfill: `manual` donde `llm_model IS NULL` y hay `tipo_caso`) y tabla `revisiones_capa2` |
 
-Producción está en `0008`.
+Producción está en `0011` (2026-11-22).
 
 ---
 
@@ -477,13 +490,14 @@ Comportamiento en producción:
   `no_aplica` el **39,4 %** de lo que la capa 1 había marcado relevante (`docs/capa2-llm.md`).
 - Al 2026-10-12 hay 388 rechazos `no_aplica` y 52 notas con `requiere_revision` (7,3 % de las 716
   relevantes; ver `openspec/changes/revisar-capa2`).
-- Las 73 etiquetas manuales tienen `llm_model IS NULL` y no se sobrescriben sin `--force`.
-- `extraer --reset-llm` devuelve a la cola todo lo que extrajo el LLM (filas con `llm_model` no
-  nulo), restituye las `no_aplica` a `relevante` y no toca las manuales. Los embeddings los
-  regenera la siguiente etapa `embed`.
-- Hoy las correcciones humanas se hacen con SQL directo en la base (por ejemplo, las notas 1647 y
-  1057 se pasaron a `no_aplica` el 2026-10-12 por ser hechos fuera de Jujuy) y no hay forma de
-  distinguirlas de una decisión del LLM: lo resuelve la propuesta `revisar-capa2`.
+- Las correcciones manuales (las 73 doradas y lo corregido con `revisar-capa2`) tienen
+  `tipo_caso_origen = 'manual'` y `llm_model IS NULL`, y no se sobrescriben sin `--force`.
+- `extraer --reset-llm` devuelve a la cola lo que extrajo el LLM (`tipo_caso_origen = 'llm'` con
+  `llm_model` no nulo), restituye las `no_aplica` a `relevante` y no toca las manuales. Los
+  embeddings los regenera la siguiente etapa `embed`.
+- Las correcciones humanas se hacen con `revisar-capa2` (desde la migración `0012`; antes era SQL
+  directo, como las notas 1647 y 1057 el 2026-10-12 y la 1076 el 2026-11-22). Cada una queda en
+  `revisiones_capa2` con el estado anterior y el origen de la revisión. Ver `docs/capa2-llm.md`.
 - Los campos UFEM todavía no tienen evaluación de precisión/recall (pendiente en
   `docs/capa2-llm.md`). Lo verificado: los nombres de víctima de notas `femicidio` aparecen
   textualmente en la nota de origen (ídem, corrida del 2026-08-30).
@@ -648,6 +662,8 @@ instalado). Flags verificados en `main.py`:
 | `embed` | `--model`, `--batch-size 32`, `--include-unclassified`, `--dry-run`, `--reindexar`, `--threads`, `--ruta-modelo` | Indexa las relevantes pendientes (nota completa en fragmentos). `--reindexar` regenera los fragmentos de todas; `--ruta-modelo` carga los pesos desde un directorio sin cambiar el nombre registrado |
 | `search` | `query`; `--top-k 5`; `--fuente` (repetible); `--clasificacion` (repetible); `--fecha-desde`, `--fecha-hasta` (`YYYY-MM-DD`); `--model`; `--output json\|text` (default `json`) | Retrieval desde la terminal |
 | `extraer` | `--model`, `--umbral`, `--limit`, `--dry-run`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
+| `jurisdiccion` | `--model`, `--limit`, `--hilos 4`, `--dry-run` | Completa `fuera_de_jujuy` en las notas ya tipificadas |
+| `revisar-capa2` | `cola dudas\|rechazos [--limit]`; `muestra rechazos --semilla --n`; `corregir --id --tipo [--fuera-de-jujuy] --origen [--semilla] --por [--nota]`; `confirmar --id --origen [--semilla] --por [--nota]`; `indicadores`; `exportar --salida` | Revisión humana de la capa 2 (`docs/capa2-llm.md`) |
 | `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--batch-size 256`, `--classifier-model models/classifier.joblib` | Las 4 etapas en secuencia |
 | `mcp-serve` | `--host` (`MCP_HOST`), `--port` (`MCP_PORT`), `--model` (`EMBEDDING_MODEL`) | Servidor MCP |
 
@@ -940,18 +956,16 @@ Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) 
 10. **Dependencia de un proveedor LLM externo** que ya cambió su contrato una vez sin aviso.
 11. **Imagen `serve` de más de 5 GB** por PyTorch con CUDA.
 
-**Changes OpenSpec activos** (`openspec/changes/`)
+**Changes OpenSpec activos** (`openspec/changes/`, 2026-11-22)
 
 | Change | Estado | Contenido |
 |---|---|---|
-| `exponer-tipo-caso-mcp` | Propuesta (solo `proposal.md`) | `tipo_caso` y `requiere_revision` en los snippets; filtro por `tipo_caso` |
-| `revisar-capa2` | Propuesta (solo `proposal.md`) | Migración `0009` (`tipo_caso_origen`, auditoría), API HTTP de revisión con token, CLI `revisar-capa2` |
+| `revisar-capa2` | Fase 1 implementada, pendiente de despliegue | `tipo_caso_origen`, `revisiones_capa2`, CLI `revisar-capa2`; la API HTTP para el staff del chatbot queda para una fase 2 |
+| `eliminar-embedding-por-nota` | Desplegado el 2026-11-22; falta observar una corrida del cron | Migración `0011` |
+| `backfill-historico` | 35/36 tareas | Falta medir la precisión del binario sobre 2021–2024 (etiquetado manual) |
 | `add-caso-entity` | Propuesta con diseño y tareas (0/63) | Víctimas en plural, normalización de nombres, `caso_id`, `consultar_caso` por caso |
-| `add-rag-retrieval` | 85/88 tareas | Retrieval y evaluación (F5) |
-| `add-tipo-caso-llm` | 23/39 tareas | Capa 2 vía LLM (implementada en producción; tareas restantes abiertas) |
-| `add-tipo-caso-classifier` | 35/55 tareas | Sub-clasificador ML (detenido por el resultado negativo) |
 
-Los changes completados están en `openspec/changes/archive/` (25 changes).
+Los changes completados están en `openspec/changes/archive/` (31 changes).
 
 ---
 

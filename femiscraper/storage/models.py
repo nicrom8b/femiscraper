@@ -2,6 +2,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -67,6 +69,9 @@ class Noticia(Base):
     score_tipo_caso = Column(Float, nullable=True)
     # Duda del LLM: `tipo_caso` queda NULL y la noticia va a revisión manual
     requiere_revision = Column(Boolean, nullable=True)
+    # De dónde sale el `tipo_caso` vigente: `llm` (capa 2) o `manual`
+    # (corrección humana, que la capa 2 no pisa sin `--force`). Migración 0012.
+    tipo_caso_origen = Column(String(10), nullable=False, default="llm", server_default="llm")
 
     # Entidades NER (F3)
     victimas = Column(JSONB, nullable=True)
@@ -142,6 +147,9 @@ class Noticia(Base):
         Index("idx_fuente", "fuente"),
         Index("idx_departamento", "departamento"),
         Index("idx_victimas_gin", "victimas", postgresql_using="gin"),
+        CheckConstraint(
+            "tipo_caso_origen IN ('llm', 'manual')", name="ck_noticias_tipo_caso_origen"
+        ),
     )
 
 
@@ -171,5 +179,49 @@ class NoticiaFragmento(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
             postgresql_with={"m": 16, "ef_construction": 64},
+        ),
+    )
+
+
+class RevisionCapa2(Base):
+    """Una revisión humana de la capa 2, con el estado anterior de la nota.
+
+    Solo se agregan filas. El estado anterior permite contar una corrección
+    como error del modelo; el `origen` separa la muestra aleatoria (tasa sin
+    sesgo) de la cola priorizada.
+    """
+
+    __tablename__ = "revisiones_capa2"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    noticia_id = Column(
+        BigInteger, ForeignKey("noticias.id", ondelete="CASCADE"), nullable=False
+    )
+    accion = Column(String(20), nullable=False)
+    origen = Column(String(20), nullable=False)
+    semilla = Column(Integer, nullable=True)
+    clasificacion_anterior = Column(String(20), nullable=True)
+    tipo_caso_anterior = Column(String(20), nullable=True)
+    fuera_de_jujuy_anterior = Column(Boolean, nullable=True)
+    llm_model_anterior = Column(String(100), nullable=True)
+    score_tipo_caso_anterior = Column(Float, nullable=True)
+    requiere_revision_anterior = Column(Boolean, nullable=True)
+    clasificacion_nueva = Column(String(20), nullable=False)
+    tipo_caso_nuevo = Column(String(20), nullable=True)
+    fuera_de_jujuy_nuevo = Column(Boolean, nullable=True)
+    revisado_por = Column(Text, nullable=False)
+    nota = Column(Text, nullable=True)
+    revisado_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_revisiones_capa2_noticia", "noticia_id"),
+        CheckConstraint("accion IN ('corregir', 'confirmar')", name="ck_revisiones_accion"),
+        CheckConstraint(
+            "origen IN ('muestra_aleatoria', 'cola_priorizada', 'puntual')",
+            name="ck_revisiones_origen",
+        ),
+        CheckConstraint(
+            "origen <> 'muestra_aleatoria' OR semilla IS NOT NULL",
+            name="ck_revisiones_semilla",
         ),
     )

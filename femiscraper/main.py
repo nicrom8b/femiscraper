@@ -425,12 +425,14 @@ def cmd_extraer(args: argparse.Namespace) -> None:
         if args.reset_llm:
             pendientes = len(list(
                 session.scalars(
-                    select(Noticia).where(Noticia.llm_model.is_not(None))
+                    select(Noticia).where(
+                        Noticia.llm_model.is_not(None), Noticia.tipo_caso_origen == "llm"
+                    )
                 )
             ))
             if args.dry_run:
                 print(f"Filas a resetear (extraidas por el LLM): {pendientes}")
-                print("Las etiquetas manuales (llm_model IS NULL) no se tocan.")
+                print("Las correcciones manuales (tipo_caso_origen = 'manual') no se tocan.")
                 return
             n = repo.resetear_extraccion_llm()
             session.commit()
@@ -460,6 +462,71 @@ def cmd_extraer(args: argparse.Namespace) -> None:
             sys.exit(1)
 
         print(format_resumen_extraccion(resumen))
+
+
+def _bool_o_none(valor: str | None) -> bool | None:
+    if valor is None:
+        return None
+    return {"true": True, "false": False}[valor]
+
+
+def _linea_nota(n) -> str:
+    fuera = {True: "fuera", False: "jujuy", None: "-"}[n.fuera_de_jujuy]
+    return (
+        f"{n.id:>6}  {n.fecha}  {n.fuente:<14} {n.clasificacion:<11} "
+        f"{(n.tipo_caso or '-'):<10} {fuera:<5}  {(n.titulo or '')[:80]}"
+    )
+
+
+def cmd_revisar_capa2(args: argparse.Namespace) -> None:
+    """Revisión humana de la capa 2: colas, muestra, correcciones e indicadores."""
+    from femiscraper.revision import exportar_correcciones, format_indicadores, indicadores
+
+    with SessionLocal() as session:
+        repo = NoticiaRepository(session)
+        if args.accion_rev == "cola":
+            notas = repo.cola_dudas(args.limit) if args.cual == "dudas" else repo.cola_rechazos(args.limit)
+            for n in notas:
+                extra = f"  capa1={n.score_clasificacion:.2f}" if args.cual == "rechazos" and n.score_clasificacion is not None else ""
+                print(_linea_nota(n) + extra)
+            print(f"\n{len(notas)} notas en la cola de {args.cual}")
+        elif args.accion_rev == "muestra":
+            notas = repo.muestra_rechazos(args.semilla, args.n)
+            for n in notas:
+                print(_linea_nota(n))
+            print(f"\nMuestra aleatoria de {len(notas)} rechazos (semilla {args.semilla}).")
+            print(f"Registrar cada revisión con --origen muestra_aleatoria --semilla {args.semilla}")
+        elif args.accion_rev in ("corregir", "confirmar"):
+            antes = session.get(Noticia, args.id)
+            antes_txt = _linea_nota(antes) if antes is not None else None
+            try:
+                repo.registrar_revision(
+                    args.id,
+                    accion=args.accion_rev,
+                    origen=args.origen,
+                    revisado_por=args.por,
+                    tipo_caso=getattr(args, "tipo", None),
+                    fuera_de_jujuy=_bool_o_none(getattr(args, "fuera_de_jujuy", None)),
+                    semilla=args.semilla,
+                    nota=args.nota,
+                )
+            except ValueError as exc:
+                session.rollback()
+                print(f"ERROR: {exc}", file=sys.stderr)
+                sys.exit(1)
+            session.commit()
+            print(f"antes:   {antes_txt}")
+            print(f"después: {_linea_nota(session.get(Noticia, args.id))}")
+        elif args.accion_rev == "indicadores":
+            dudas, relevantes = repo.conteo_dudas()
+            print(format_indicadores(indicadores(repo.revisiones(), dudas=dudas, relevantes=relevantes)))
+        elif args.accion_rev == "exportar":
+            try:
+                n = exportar_correcciones(repo.correcciones_para_exportar(), args.salida)
+            except ValueError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                sys.exit(1)
+            print(f"{n} correcciones exportadas a {args.salida}")
 
 
 def cmd_jurisdiccion(args: argparse.Namespace) -> None:
@@ -655,6 +722,37 @@ def main() -> None:
     p_jur.add_argument("--hilos", type=int, default=4, help="Llamadas al LLM en paralelo (default: 4)")
     p_jur.add_argument("--dry-run", action="store_true", dest="dry_run", help="Solo contar las pendientes")
     p_jur.set_defaults(func=cmd_jurisdiccion)
+
+    p_rev = sub.add_parser(
+        "revisar-capa2",
+        help="Revisión humana de la capa 2: dudas, rechazos, correcciones e indicadores",
+    )
+    rev = p_rev.add_subparsers(dest="accion_rev", required=True)
+    r_cola = rev.add_parser("cola", help="Listar la cola de dudas o de rechazos sin revisar")
+    r_cola.add_argument("cual", choices=["dudas", "rechazos"])
+    r_cola.add_argument("--limit", type=int, default=50, help="Máximo a listar (default: %(default)s)")
+    r_muestra = rev.add_parser("muestra", help="Muestra aleatoria reproducible de rechazos sin revisar")
+    r_muestra.add_argument("cual", choices=["rechazos"])
+    r_muestra.add_argument("--semilla", type=int, required=True)
+    r_muestra.add_argument("--n", type=int, required=True)
+    for nombre, ayuda in (
+        ("corregir", "Fijar el tipo_caso de una duda o clasificación, devolver un rechazo o rechazar a mano"),
+        ("confirmar", "Confirmar que un rechazo (no_aplica) era correcto"),
+    ):
+        r = rev.add_parser(nombre, help=ayuda)
+        r.add_argument("--id", type=int, required=True)
+        if nombre == "corregir":
+            r.add_argument("--tipo", required=True, choices=["femicidio", "tentativa", "contexto", "no_aplica"])
+            r.add_argument("--fuera-de-jujuy", choices=["true", "false"], default=None, dest="fuera_de_jujuy")
+        r.add_argument("--origen", required=True, choices=["muestra_aleatoria", "cola_priorizada", "puntual"],
+                       help="De dónde salió la revisión (la tasa de rechazos erróneos usa solo muestra_aleatoria)")
+        r.add_argument("--semilla", type=int, default=None, help="Obligatoria con --origen muestra_aleatoria")
+        r.add_argument("--por", required=True, help="Quién revisa (no se publica)")
+        r.add_argument("--nota", default=None, help="Motivo o comentario")
+    rev.add_parser("indicadores", help="Dudas, tasa de rechazos erróneos por origen y matriz anterior → nuevo")
+    r_exp = rev.add_parser("exportar", help="Exportar las correcciones en el formato del set dorado (archivo aparte)")
+    r_exp.add_argument("--salida", required=True, help="CSV de salida (nunca dataset_tipo_caso.csv, que está congelado)")
+    p_rev.set_defaults(func=cmd_revisar_capa2)
 
     p_ingest = sub.add_parser("ingest", help="Orquestar pipeline scrape -> classify -> embed")
     p_ingest.add_argument("--retries", type=int, default=1, help="Reintentos por stage (default: %(default)s)")

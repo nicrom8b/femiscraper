@@ -81,6 +81,13 @@ Por decisión de la Dra. Gómez (2026-08-30) la cobertura judicial de un femicid
 confirmado es `femicidio`, así que los ids **2467** y **2478** se corrigieron.
 Distribución final: **26 femicidio / 21 tentativa / 26 contexto**.
 
+> [!important] Set dorado v1 congelado
+> `dataset_tipo_caso.csv` (estas 73) es la **versión 1 congelada**: sobre ella se midieron
+> todos los F1 de este documento y del informe (0,928 con la v5; 0,926 y 0,914 con la v6).
+> No se modifica. Las correcciones de producción (`revisar-capa2`, incluida la nota 1076)
+> se exportan a un archivo aparte (`revisar-capa2 exportar --salida ...`), que es la base de
+> una versión posterior del conjunto. `exportar` se niega a escribir sobre el v1.
+
 ### Evaluación de campos UFEM
 
 Pendiente de anotación de la muestra sobre las 73 (P/R de víctima y agresor).
@@ -196,8 +203,44 @@ uv run python -m femiscraper.main jurisdiccion            # 4 llamadas en parale
 - Modelo + fecha registrados por fila (`llm_model`, `llm_fecha_extraccion`).
 - Temperatura 0.1 (DeepSeek V4 Flash vía OpenCode Go); el mismo proveedor del
   sv-chatbot (ADR-001 del vault).
-- Reverse: `DELETE WHERE score_tipo_caso IS NOT NULL` revierte lo automático
-  sin tocar las 73 manuales.
+- Reverse: `extraer --reset-llm` revierte lo automático (`tipo_caso_origen = 'llm'`
+  con `llm_model` cargado) sin tocar las correcciones manuales.
+
+## Revisión humana (`revisar-capa2`, migración 0012)
+
+Términos de la sección 4.5.3 del informe: **rechazo** (`no_aplica`), **duda**
+(`requiere_revision`) y **corrección manual** (`tipo_caso_origen = 'manual'`).
+
+```bash
+# Colas: dudas (sin tipo primero, luego femicidio, tentativa, contexto) y
+# rechazos (por score de la capa 1, los más probables de ser un error primero)
+uv run python -m femiscraper.main revisar-capa2 cola dudas --limit 20
+uv run python -m femiscraper.main revisar-capa2 cola rechazos --limit 20
+
+# Muestra aleatoria reproducible de rechazos sin revisar (para la tasa sin sesgo)
+uv run python -m femiscraper.main revisar-capa2 muestra rechazos --semilla 20261122 --n 30
+
+# Corregir una duda, devolver un rechazo o rechazar a mano
+uv run python -m femiscraper.main revisar-capa2 corregir --id 1076 --tipo contexto \
+    --fuera-de-jujuy true --origen puntual --por jr --nota "caso María Cash"
+# Confirmar un rechazo de la muestra
+uv run python -m femiscraper.main revisar-capa2 confirmar --id 1234 \
+    --origen muestra_aleatoria --semilla 20261122 --por jr
+
+uv run python -m femiscraper.main revisar-capa2 indicadores
+uv run python -m femiscraper.main revisar-capa2 exportar --salida dataset_tipo_caso_correcciones.csv
+```
+
+- Toda revisión deja la nota `manual`, sin `llm_model` ni score, y con `requiere_revision = false`.
+  Devolver un rechazo la pasa a `relevante` y la próxima ingesta la indexa. Rechazar a mano la saca
+  del índice. `contexto` y `no_aplica` borran los campos UFEM.
+- Cada revisión queda en `revisiones_capa2` con el estado anterior y su origen.
+- **La tasa de rechazos erróneos se lee solo sobre `muestra_aleatoria`:** devueltos / revisados
+  con IC exacto 95 % (Clopper-Pearson). La cola priorizada empieza por los más probables de ser un
+  error, así que su proporción está sesgada hacia arriba y se informa aparte. Referencia del informe
+  (5.3.2): 2 de 30 (6,7 %; IC 0,8 % a 22,1 %), muestra aleatoria de la corrida del 2026-08-30,
+  adjudicada por la co-directora; esas 30 revisiones son anteriores a la tabla y no están cargadas.
+- `revisado_por` es para trazabilidad interna; no se publica.
 
 ## Costo
 

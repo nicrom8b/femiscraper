@@ -144,6 +144,13 @@ uv run python -m femiscraper.main extraer --reset-llm
 uv run python -m femiscraper.main jurisdiccion --dry-run
 uv run python -m femiscraper.main jurisdiccion --limit 20
 
+# Revisión humana de la capa 2 (colas, muestra aleatoria, correcciones,
+# indicadores). Las correcciones quedan `manual` y la capa 2 no las pisa sin
+# --force. Ver docs/capa2-llm.md § Revisión humana.
+uv run python -m femiscraper.main revisar-capa2 cola dudas
+uv run python -m femiscraper.main revisar-capa2 corregir --id N --tipo contexto --origen puntual --por jr
+uv run python -m femiscraper.main revisar-capa2 indicadores
+
 # Re-evaluar contra las 73 doradas (tras editar data/prompt_ufem.md):
 uv run python scripts/evaluar_capa2.py --json /tmp/eval_capa2.json
 ```
@@ -152,9 +159,11 @@ uv run python scripts/evaluar_capa2.py --json /tmp/eval_capa2.json
 - El prompt es versionado: `data/prompt_ufem.md` — cualquier cambio requiere
   re-evaluar contra las 73 (`docs/capa2-llm.md`). El prompt incluye la advertencia
   de que los delitos sexuales por sí solos **no** son `femicidio`/`tentativa`.
-- Reversión: `extraer --reset-llm` (filas con `llm_model IS NOT NULL`; las `no_aplica`
-  vuelven a `relevante` y la próxima etapa `embed` las re-indexa). Las etiquetas
-  manuales se reconocen por `llm_model IS NULL`.
+- Reversión: `extraer --reset-llm` (filas con `tipo_caso_origen = 'llm'`; las `no_aplica`
+  vuelven a `relevante` y la próxima etapa `embed` las re-indexa). Las correcciones
+  manuales tienen `tipo_caso_origen = 'manual'` (y `llm_model IS NULL`).
+- `dataset_tipo_caso.csv` (las 73) es el set dorado v1 **congelado**: no se edita;
+  las correcciones nuevas van a otro archivo (`revisar-capa2 exportar`).
 - Umbral: `LLM_UMBRAL_CONFIANZA=0.6` (default del código y valor de producción).
   `.env.example` trae `0.0`, que desactiva la abstención: corregirlo al copiarlo.
 - Después de cambiar el prompt, el CLI, las migraciones o las dependencias:

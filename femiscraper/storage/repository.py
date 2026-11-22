@@ -4,16 +4,26 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy import and_, case, delete, func, null, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from femiscraper.config import settings
-from femiscraper.storage.models import Noticia, NoticiaFragmento
+from femiscraper.storage.models import Noticia, NoticiaFragmento, RevisionCapa2
 from femiscraper.storage.schemas import Agresor, Lugar, Victima
 
 # Tipos de nota que llevan marca de jurisdicción (`fuera_de_jujuy`).
 TIPOS_CON_JURISDICCION = ("femicidio", "tentativa", "contexto")
+TIPOS_CASO = ("femicidio", "tentativa")
+TIPOS_REVISION = ("femicidio", "tentativa", "contexto", "no_aplica")
+ORIGENES_REVISION = ("muestra_aleatoria", "cola_priorizada", "puntual")
+# Campos UFEM: describen un caso concreto (mismo listado que la migración 0008).
+CAMPOS_UFEM_JSON = ("victimas", "agresores", "lugares")
+CAMPOS_UFEM_SIMPLES = (
+    "vinculo", "modalidad", "lugar_tipo", "departamento", "municipio",
+    "denuncias_previas", "victima_menor", "victima_adulta_mayor", "victima_trans",
+    "victima_migrante", "victima_pueblo_orig", "victima_discapacidad",
+)
 
 
 class GuardarResult(str, Enum):
@@ -320,7 +330,9 @@ class NoticiaRepository:
         """
         noticias = list(
             self._session.scalars(
-                select(Noticia).where(Noticia.llm_model.is_not(None))
+                select(Noticia).where(
+                    Noticia.llm_model.is_not(None), Noticia.tipo_caso_origen == "llm"
+                )
             )
         )
         for noticia in noticias:
@@ -393,10 +405,11 @@ class NoticiaRepository:
                 "no puede recibir tipo_caso (invariante capa 2)"
             )
 
-        ya_etiquetada = noticia.tipo_caso is not None
+        ya_etiquetada = noticia.tipo_caso is not None or noticia.tipo_caso_origen == "manual"
         if ya_etiquetada and not force:
             # No sobrescribimos la etiqueta manual por default
             return
+        noticia.tipo_caso_origen = "llm"
 
         if tipo_caso is not None:
             noticia.tipo_caso = tipo_caso
@@ -430,6 +443,176 @@ class NoticiaRepository:
                 setattr(noticia, campo, valor)
 
         self._session.flush()
+
+    # --- Revisión humana de la capa 2 (revisar-capa2) ---
+
+    def registrar_revision(
+        self,
+        id: int,
+        *,
+        accion: str,
+        origen: str,
+        revisado_por: str,
+        tipo_caso: str | None = None,
+        fuera_de_jujuy: bool | None = None,
+        semilla: int | None = None,
+        nota: str | None = None,
+    ) -> RevisionCapa2:
+        """Corrige o confirma una salida de la capa 2 y la registra con su estado anterior.
+
+        Toda revisión deja la nota como corrección manual (`tipo_caso_origen =
+        'manual'`, sin `llm_model` ni score) y `requiere_revision = false`.
+        """
+        if accion not in ("corregir", "confirmar"):
+            raise ValueError(f"acción inválida: {accion!r}")
+        if origen not in ORIGENES_REVISION:
+            raise ValueError(f"origen inválido: {origen!r} (válidos: {', '.join(ORIGENES_REVISION)})")
+        if origen == "muestra_aleatoria" and semilla is None:
+            raise ValueError("una revisión de muestra aleatoria necesita la semilla")
+        if not revisado_por or not revisado_por.strip():
+            raise ValueError("falta quién revisó")
+        noticia = self._session.get(Noticia, id)
+        if noticia is None:
+            raise ValueError(f"noticia con id={id} no existe")
+        es_rechazo = noticia.tipo_caso == "no_aplica"
+        if accion == "confirmar":
+            if not es_rechazo:
+                raise ValueError(f"noticia id={id} no es un rechazo: no hay nada que confirmar")
+            if tipo_caso not in (None, "no_aplica"):
+                raise ValueError("confirmar no cambia el tipo: usá corregir")
+            tipo_caso = "no_aplica"
+        else:
+            if tipo_caso not in TIPOS_REVISION:
+                raise ValueError(f"tipo_caso inválido: {tipo_caso!r} (válidos: {', '.join(TIPOS_REVISION)})")
+            if noticia.clasificacion != "relevante" and not es_rechazo:
+                raise ValueError(
+                    f"noticia id={id} con clasificacion '{noticia.clasificacion}' no es una "
+                    "salida de la capa 2 (ni relevante ni rechazo)"
+                )
+
+        revision = RevisionCapa2(
+            noticia_id=id,
+            accion=accion,
+            origen=origen,
+            semilla=semilla,
+            clasificacion_anterior=noticia.clasificacion,
+            tipo_caso_anterior=noticia.tipo_caso,
+            fuera_de_jujuy_anterior=noticia.fuera_de_jujuy,
+            llm_model_anterior=noticia.llm_model,
+            score_tipo_caso_anterior=noticia.score_tipo_caso,
+            requiere_revision_anterior=noticia.requiere_revision,
+            revisado_por=revisado_por.strip(),
+            nota=nota,
+        )
+
+        if tipo_caso == "no_aplica":
+            if not es_rechazo:
+                self.quitar_del_indice(id)
+            noticia.clasificacion = "irrelevante"
+            noticia.fuera_de_jujuy = None
+        else:
+            noticia.clasificacion = "relevante"
+            if fuera_de_jujuy is not None:
+                noticia.fuera_de_jujuy = fuera_de_jujuy
+        if tipo_caso not in TIPOS_CASO:
+            for campo in CAMPOS_UFEM_JSON:
+                setattr(noticia, campo, null())
+            for campo in CAMPOS_UFEM_SIMPLES:
+                setattr(noticia, campo, None)
+            noticia.estado_judicial = "sin_dato"
+            noticia.contexto_femicida = "sin_clasificar"
+        noticia.tipo_caso = tipo_caso
+        noticia.tipo_caso_origen = "manual"
+        noticia.llm_model = None
+        noticia.llm_fecha_extraccion = None
+        noticia.score_tipo_caso = None
+        noticia.requiere_revision = False
+
+        revision.clasificacion_nueva = noticia.clasificacion
+        revision.tipo_caso_nuevo = noticia.tipo_caso
+        revision.fuera_de_jujuy_nuevo = noticia.fuera_de_jujuy
+        self._session.add(revision)
+        self._session.flush()
+        self._session.refresh(noticia)
+        return revision
+
+    def cola_dudas(self, limit: int | None = None) -> list[Noticia]:
+        """Dudas de la capa 2: primero sin tipo, luego femicidio, tentativa, contexto."""
+        prioridad = case(
+            (Noticia.tipo_caso.is_(None), 0),
+            (Noticia.tipo_caso == "femicidio", 1),
+            (Noticia.tipo_caso == "tentativa", 2),
+            else_=3,
+        )
+        stmt = (
+            select(Noticia)
+            .where(
+                Noticia.clasificacion == "relevante",
+                Noticia.requiere_revision.is_(True),
+                Noticia.tipo_caso_origen == "llm",
+            )
+            .order_by(prioridad, Noticia.fecha.desc(), Noticia.id.desc())
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(self._session.scalars(stmt))
+
+    def _rechazos_del_llm(self):
+        return select(Noticia).where(
+            Noticia.tipo_caso == "no_aplica", Noticia.tipo_caso_origen == "llm"
+        )
+
+    def cola_rechazos(self, limit: int | None = None) -> list[Noticia]:
+        """Rechazos sin revisar, los que la capa 1 veía más relevantes primero."""
+        stmt = self._rechazos_del_llm().order_by(
+            Noticia.score_clasificacion.desc().nulls_last(), Noticia.id.desc()
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(self._session.scalars(stmt))
+
+    def muestra_rechazos(self, semilla: int, n: int) -> list[Noticia]:
+        """Muestra aleatoria reproducible de rechazos sin revisar (md5 de id y semilla)."""
+        if n < 1:
+            raise ValueError("n debe ser al menos 1")
+        orden = func.md5(func.concat(Noticia.id, ":", str(semilla)))
+        stmt = self._rechazos_del_llm().order_by(orden).limit(n)
+        return list(self._session.scalars(stmt))
+
+    def revisiones(self) -> list[RevisionCapa2]:
+        return list(self._session.scalars(select(RevisionCapa2).order_by(RevisionCapa2.id)))
+
+    def correcciones_para_exportar(self) -> list:
+        """Notas corregidas a mano a un tipo del set dorado, con la nota de su última revisión."""
+        ultima = (
+            select(RevisionCapa2.noticia_id, func.max(RevisionCapa2.id).label("rev_id"))
+            .group_by(RevisionCapa2.noticia_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                Noticia.id, Noticia.fuente, Noticia.fecha, Noticia.url, Noticia.titulo,
+                Noticia.contenido, Noticia.tipo_caso, RevisionCapa2.nota,
+            )
+            .join(ultima, ultima.c.noticia_id == Noticia.id)
+            .join(RevisionCapa2, RevisionCapa2.id == ultima.c.rev_id)
+            .where(
+                Noticia.tipo_caso_origen == "manual",
+                Noticia.tipo_caso.in_(TIPOS_CON_JURISDICCION),
+            )
+            .order_by(Noticia.id)
+        )
+        return list(self._session.execute(stmt))
+
+    def conteo_dudas(self) -> tuple[int, int]:
+        """(dudas, relevantes)."""
+        dudas, relevantes = self._session.execute(
+            select(
+                func.count(Noticia.id).filter(Noticia.requiere_revision.is_(True)),
+                func.count(Noticia.id),
+            ).where(Noticia.clasificacion == "relevante")
+        ).one()
+        return dudas, relevantes
 
     def listar_por_filtros(
         self,
