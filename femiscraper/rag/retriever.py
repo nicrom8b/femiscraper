@@ -40,6 +40,15 @@ class Retriever:
         self._repo = repo
         self._top_k = top_k
 
+    def con_repo(self, repo) -> Retriever:
+        """Mismo embedder y `top_k`, otro repositorio.
+
+        El MCP comparte un Retriever entre requests (cargar el embedder es caro)
+        pero cada request usa su propia sesión: una sesión compartida queda
+        `idle in transaction` entre requests y no es segura entre hilos.
+        """
+        return Retriever(self._embedder, repo, top_k=self._top_k)
+
     def retrieve(
         self,
         query: str,

@@ -92,17 +92,28 @@ def _tool_error(exc: Exception) -> ToolError:
     return ToolError("error interno del servidor")
 
 
-def _repo() -> NoticiaRepository:
-    if state.session_factory is None:
-        state.session_factory = get_session_factory()
-    return NoticiaRepository(state.session_factory())
-
-
 @mcp.custom_route("/health", methods=["GET"])
 async def health(_: Request) -> JSONResponse:
     if state.ready and state.retriever is not None:
         return JSONResponse({"status": "ok"}, status_code=200)
     return JSONResponse({"status": "starting"}, status_code=503)
+
+
+def _buscar(query: str, filtros: RAGFilters, top_k: int):
+    """Una sesión por request, cerrada al terminar (sin transacción abierta)."""
+    with state.session_factory() as session:
+        result = state.retriever.con_repo(NoticiaRepository(session)).retrieve(
+            query, filtros, top_k
+        )
+        docs = [
+            NoticiaSnippetRanked(
+                **_map_snippet(doc.noticia).model_dump(),
+                rank=doc.rank,
+                distancia=doc.distancia,
+            )
+            for doc in result.docs
+        ]
+    return result, docs
 
 
 @mcp.tool()
@@ -159,15 +170,7 @@ async def buscar_noticias(
             tipo_caso=tipo_caso,
             fuera_de_jujuy=fuera_de_jujuy,
         )
-        result = await asyncio.to_thread(state.retriever.retrieve, query, filtros, top_k)
-        docs = [
-            NoticiaSnippetRanked(
-                **_map_snippet(doc.noticia).model_dump(),
-                rank=doc.rank,
-                distancia=doc.distancia,
-            )
-            for doc in result.docs
-        ]
+        result, docs = await asyncio.to_thread(_buscar, query, filtros, top_k)
         return BusquedaResult(
             query=result.query,
             embedder_model=result.embedder_model,

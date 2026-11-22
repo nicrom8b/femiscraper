@@ -198,3 +198,16 @@ def test_top_k_por_llamada_fuera_de_rango_lanza_error():
     r = Retriever(_make_embedder(), _make_repo([]))
     with pytest.raises(ValueError, match=r"\[1.*100\]"):
         r.retrieve("query", top_k=MAX_TOP_K + 1)
+
+
+def test_con_repo_comparte_embedder_y_top_k():
+    embedder = _make_embedder()
+    original = Retriever(embedder, _make_repo(), top_k=7)
+    otro_repo = _make_repo([])
+
+    nuevo = original.con_repo(otro_repo)
+
+    assert nuevo is not original
+    assert nuevo._embedder is embedder
+    assert nuevo._repo is otro_repo
+    assert nuevo._top_k == 7

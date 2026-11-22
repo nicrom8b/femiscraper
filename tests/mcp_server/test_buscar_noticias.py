@@ -5,6 +5,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 
 from femiscraper.mcp_server import server
 from femiscraper.rag.retriever import RetrievalResult, RetrievedDoc
+from tests.mcp_server.conftest import fake_session_factory
 
 
 class FakeRetriever:
@@ -12,6 +13,9 @@ class FakeRetriever:
         self._top_k = 5
         self.docs = docs
         self.calls = []
+
+    def con_repo(self, repo):
+        return self
 
     def retrieve(self, query, filtros=None, top_k=None):
         top_k = top_k or self._top_k
@@ -23,6 +27,11 @@ class FakeRetriever:
             filtros=filtros,
             duracion_ms=3,
         )
+
+
+@pytest.fixture(autouse=True)
+def _sesion_falsa(monkeypatch):
+    monkeypatch.setattr(server.state, "session_factory", fake_session_factory)
 
 
 def test_buscar_noticias_happy_path(monkeypatch, make_noticia):
