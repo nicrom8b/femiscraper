@@ -728,9 +728,17 @@ el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el p
 | Contenedor | Estado | Imagen construida | Notas |
 |---|---|---|---|
 | `femiscraper-postgres-1` | Up, healthy | — | `127.0.0.1:5432` |
-| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-11-14 | Recreado el 2026-11-14 con `indexar-notas-fragmentadas` y `FRAGMENTOS_ACTIVOS=true` (antes: 2026-10-25, 2026-10-12 y 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
+| `femiscraper-femiscraper-mcp-1` | Up, healthy | 2026-11-22 | Recreado el 2026-11-22 con `eliminar-embedding-por-nota` (migración `0011`; sin `FRAGMENTOS_ACTIVOS`) (antes: 2026-11-14, 2026-10-25, 2026-10-12 y 2026-08-16). Redes `femiscraper_default` y `siempre_vivas_net` (compartida con `chatbot-api-1`) |
 | `femiscraper-scheduler-1` | Up | 2026-08-06 | Último arranque 2026-09-21. Ingestas de 06:00 y 13:00 con `TOTAL: ok` el 2026-10-12 |
-| `ingest-job` (efímero) | — | 2026-11-14 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
+| `ingest-job` (efímero) | — | 2026-11-22 | Imagen al día con el código de `femiscraper/`, `alembic/` y el prompt |
+
+> [!warning] El MCP deja transacciones abiertas (`idle in transaction`) — detectado el 2026-11-22
+> Después de atender una consulta, el MCP deja su conexión `idle in transaction` con un lock de
+> lectura sobre `noticias`. No afecta las búsquedas, pero **bloquea cualquier migración que pida un
+> lock exclusivo** (y, mientras la migración espera, encola las consultas nuevas). En el despliegue
+> de la `0011` la migración quedó esperando; se resolvió reiniciando el MCP (la migración hizo
+> rollback completo) y relanzándola enseguida. Hasta corregirlo: **aplicar migraciones con
+> `PGOPTIONS="-c lock_timeout=5s"`** y, si falla por lock, reiniciar el MCP y reintentar.
 
 > [!success] Resuelto el 2026-10-12: imagen del MCP desactualizada respecto del schema
 > La imagen anterior de `femiscraper-femiscraper-mcp` (2026-08-16) era previa a las migraciones

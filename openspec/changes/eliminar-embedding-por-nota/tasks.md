@@ -23,10 +23,15 @@
 
 - [x] 4.1 Specs: delta de `embedding-pipeline` (el requisito de fallas nombraba `guardar_embedding`). `ARCHITECTURE.md`, `README.md`, `.env.example`, `docs/eval_retrieval.md` y `openspec/specs/storage.md` sin el flag ni la columna; la vuelta atrás pasa a ser backup + código anterior
 
-## 5. Despliegue (requiere OK explícito de Jorge)
+## 5. Despliegue (OK de Jorge el 2026-11-22)
 
-- [ ] 5.1 Backup en el servidor: `pg_dump -t noticias` antes de tocar nada
-- [ ] 5.2 Desplegar el código y `docker compose build ingest-job femiscraper-mcp`, fuera de los horarios de cron (06:00 y 13:00)
-- [ ] 5.3 Recrear el MCP con `--no-deps` y reiniciar `chatbot-api-1`, con la base todavía en `0010`; prueba de humo (`search` y consulta al chatbot)
-- [ ] 5.4 Aplicar la migración `0011` y repetir la prueba de humo
-- [ ] 5.5 Quitar `FRAGMENTOS_ACTIVOS` del `.env` del servidor y observar la próxima corrida del scheduler (`TOTAL: ok`)
+- [x] 5.1 Backup en el servidor: `backups/femiscraper_20261122_081506.dump` (65 MB, formato custom; contiene `noticias`, `noticia_fragmentos` y `alembic_version`)
+- [x] 5.2 `git pull` a `fc00669` y `docker compose build ingest-job femiscraper-mcp` (08:18)
+- [x] 5.3 Recrear el MCP con `--no-deps` y reiniciar `chatbot-api-1`, con la base en `0010`; prueba de humo: `search` ok y `chatbot/e2e/smoke.mjs` `ok: true` (6 fuentes). Postgres sin recrear
+- [x] 5.4 Migración `0011` aplicada. El primer intento quedó esperando un lock: el MCP deja una conexión `idle in transaction` tras cada consulta (problema previo, documentado en `ARCHITECTURE.md` § 12.3). Se reinició el MCP (la migración hizo rollback completo, base intacta en `0010`) y se relanzó con `PGOPTIONS="-c lock_timeout=5s"`: `0011` en milisegundos. Verificado: sin columna ni índice, 2.518 notas indexadas y 6.102 fragmentos sin cambios; `search` ok y `smoke.mjs` `ok: true` (6 fuentes)
+- [x] 5.5 `FRAGMENTOS_ACTIVOS` quitado del `.env` del servidor (copia en `.env.bak-2026-11-22`)
+- [ ] 5.6 Observar la próxima corrida del scheduler (`TOTAL: ok`, notas relevantes nuevas con fragmentos)
+
+## 6. Seguimiento
+
+- [ ] 6.1 Corregir el MCP para que no deje transacciones abiertas tras cada consulta (cerrar o hacer rollback de la sesión por request); hasta entonces, migraciones con `lock_timeout`
