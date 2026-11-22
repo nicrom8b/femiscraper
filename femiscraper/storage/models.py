@@ -123,8 +123,8 @@ class Noticia(Base):
     llm_model = Column(String(100), nullable=True)
     llm_fecha_extraccion = Column(DateTime(timezone=True), nullable=True)
 
-    # Embedding (F4)
-    embedding = Column(Vector(settings.EMBEDDING_DIM), nullable=True)
+    # Estado de indexado: la nota está en el índice (sus vectores viven en
+    # `noticia_fragmentos`) cuando `embedding_at` no es NULL.
     embedding_model = Column(String(100), nullable=True)
     embedding_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -142,13 +142,6 @@ class Noticia(Base):
         Index("idx_fuente", "fuente"),
         Index("idx_departamento", "departamento"),
         Index("idx_victimas_gin", "victimas", postgresql_using="gin"),
-        Index(
-            "idx_noticias_embedding_hnsw",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-            postgresql_with={"m": 16, "ef_construction": 64},
-        ),
     )
 
 

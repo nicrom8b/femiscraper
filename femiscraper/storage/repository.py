@@ -115,18 +115,6 @@ class NoticiaRepository:
             stmt = stmt.where(Noticia.embedding_at.is_(None))
         yield from self._session.scalars(stmt.order_by(Noticia.fecha.desc()))
 
-    def guardar_embedding(self, id: int, vector: list[float], model: str) -> None:
-        if len(vector) != settings.EMBEDDING_DIM:
-            raise ValueError(
-                f"Vector dim mismatch: esperado {settings.EMBEDDING_DIM}, recibido {len(vector)}"
-            )
-        noticia = self._session.get(Noticia, id)
-        if noticia:
-            noticia.embedding = vector
-            noticia.embedding_model = model
-            noticia.embedding_at = datetime.now(timezone.utc)
-            self._session.flush()
-
     def guardar_fragmentos(
         self, id: int, fragmentos: list[tuple[str, list[float]]], model: str
     ) -> None:
@@ -159,13 +147,12 @@ class NoticiaRepository:
         self._session.flush()
 
     def quitar_del_indice(self, id: int) -> None:
-        """Saca la nota del índice: borra fragmentos, vector y estado de indexado."""
+        """Saca la nota del índice: borra fragmentos y estado de indexado."""
         self._session.execute(
             delete(NoticiaFragmento).where(NoticiaFragmento.noticia_id == id)
         )
         noticia = self._session.get(Noticia, id)
         if noticia is not None:
-            noticia.embedding = None
             noticia.embedding_model = None
             noticia.embedding_at = None
             self._session.flush()
@@ -175,24 +162,6 @@ class NoticiaRepository:
         query_vec: list[float],
         top_k: int = 5,
         filtros: dict | None = None,
-    ) -> list[tuple[Noticia, float]]:
-        if settings.FRAGMENTOS_ACTIVOS:
-            return self._buscar_por_fragmentos(query_vec, top_k, filtros)
-        stmt = (
-            select(Noticia, Noticia.embedding.cosine_distance(query_vec).label("distancia"))
-            .where(Noticia.embedding.is_not(None))
-            .order_by(text("distancia ASC"))
-            .limit(top_k)
-        )
-        stmt = _aplicar_filtros_similitud(stmt, filtros)
-        rows = self._session.execute(stmt).all()
-        return [(noticia, float(distancia)) for noticia, distancia in rows]
-
-    def _buscar_por_fragmentos(
-        self,
-        query_vec: list[float],
-        top_k: int,
-        filtros: dict | None,
     ) -> list[tuple[Noticia, float]]:
         """Notas puntuadas por su fragmento más cercano; cada nota una sola vez.
 

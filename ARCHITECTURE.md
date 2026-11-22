@@ -350,17 +350,17 @@ Definida en `femiscraper/storage/models.py`; el schema se crea **solo** con Alem
 | | `estado_judicial` | `estado_judicial_enum` (default `sin_dato`) | no | extraer |
 | Interseccionalidad | `victima_menor`, `victima_trans`, `victima_migrante`, `victima_pueblo_orig` | `BOOLEAN` | sí | extraer |
 | | `victima_adulta_mayor`, `victima_discapacidad` | `BOOLEAN` | sí | — (ver nota) |
-| Embeddings | `embedding` | `vector(768)` | sí | **En desuso desde el 2026-11-14:** vector único de la nota truncada. Ya no se escribe; se conserva para poder volver atrás (`FRAGMENTOS_ACTIVOS=false`) |
-| | `embedding_model`, `embedding_at` | `VARCHAR(100)`, `TIMESTAMPTZ` | sí | embed. `embedding_at IS NOT NULL` es el estado «nota indexada»; la capa 2 lo borra en `no_aplica` |
+| Índice semántico | `embedding_model`, `embedding_at` | `VARCHAR(100)`, `TIMESTAMPTZ` | sí | embed. `embedding_at IS NOT NULL` es el estado «nota indexada»; la capa 2 lo borra en `no_aplica` |
 
 > Nota: `contexto_femicida`, `victima_adulta_mayor` y `victima_discapacidad` existen en el schema
 > (diseño UFEM de la migración `0001`) pero ningún componente actual las completa: el schema de
 > salida del LLM (`llm/schemas.py`) no las incluye.
 
 **Índices:** `noticias_pkey`, `noticias_url_key` (UNIQUE), `idx_fecha`, `idx_clasificacion`,
-`idx_fuente`, `idx_departamento`, `idx_victimas_gin` (GIN sobre `victimas`) e
-`idx_noticias_embedding_hnsw` (HNSW, `vector_cosine_ops`, `m = 16`, `ef_construction = 64`).
-Verificados en producción con `pg_indexes`.
+`idx_fuente`, `idx_departamento` e `idx_victimas_gin` (GIN sobre `victimas`). Verificados en
+producción con `pg_indexes`. Los vectores viven en `noticia_fragmentos`: la columna
+`noticias.embedding` (vector único de la nota truncada) y su índice HNSW se eliminaron en la
+migración `0011` (cambio `eliminar-embedding-por-nota`).
 
 **Invariantes** (aplicados en `NoticiaRepository.persistir_extraccion`):
 
@@ -526,13 +526,11 @@ Comportamiento en producción:
 
 - `Retriever.retrieve(query, filtros)`: `embed_query` → `NoticiaRepository.buscar_por_similitud` →
   `RetrievalResult` (`docs` con `rank` y `distancia`, `duracion_ms`, `embedder_model`).
-- Con `FRAGMENTOS_ACTIVOS=true` (producción): distancia coseno (`<=>` de pgvector) sobre
-  `noticia_fragmentos`. Cada nota aparece una sola vez, con la distancia de su fragmento más
+- Distancia coseno (`<=>` de pgvector) sobre `noticia_fragmentos`. Cada nota aparece una sola vez, con la distancia de su fragmento más
   cercano. Como varios de los fragmentos más cercanos pueden ser de la misma nota, se piden
   `top_k × 4` (mínimo 40) y se agrupa; si no alcanza se duplica el límite. La consulta usa la
   búsqueda iterativa de pgvector (`hnsw.iterative_scan = relaxed_order`) para que los filtros
   selectivos devuelvan `top_k` completo. `top_k` va de 1 a 100 en el `Retriever`.
-- Con `FRAGMENTOS_ACTIVOS=false`: comportamiento anterior sobre `noticias.embedding`.
 - La firma de `buscar_por_similitud` y la respuesta del MCP no cambiaron: siguen devolviendo
   notas completas, no fragmentos.
 - `RAGFilters`: `clasificacion` (validada contra `relevante`, `irrelevante`, `sin_clasificar`),
@@ -672,7 +670,6 @@ también corre.)
 | `DELAY_PAGINA` | float | `3.0` | Espera entre páginas (s) |
 | `EMBEDDING_MODEL` | str | `intfloat/multilingual-e5-base` | Modelo de embeddings |
 | `EMBEDDING_DIM` | int | `768` | Dimensión; debe coincidir con la columna `vector(768)` |
-| `FRAGMENTOS_ACTIVOS` | bool | `false` | Búsqueda sobre `noticia_fragmentos`. **En producción: `true`** (en el `.env` del servidor). En `false` se usa el vector único anterior |
 | `EMBEDDING_THREADS` | int | `2` | Tope de hilos de CPU del modelo local |
 | `EMBEDDING_MODEL_PATH` | str | vacío | Directorio con los pesos del modelo (`scripts/setup_e5_model.sh`); el nombre registrado sigue siendo `EMBEDDING_MODEL` |
 | `MCP_HOST` | str | `0.0.0.0` | Bind del MCP |
@@ -832,9 +829,10 @@ regresión (`tests/test_scheduler_config.py`, `tests/test_compose_db_url.py`,
   ```
 
   La ingesta diaria sí indexa en el servidor (pocas notas por corrida) con `EMBEDDING_THREADS=2`.
-- **Volver al índice anterior:** `FRAGMENTOS_ACTIVOS=false` en el `.env` del servidor, recrear el
-  MCP y reiniciar `chatbot-api-1`. Los vectores viejos siguen en `noticias.embedding`, pero las
-  notas ingresadas después del 2026-11-14 no tienen vector viejo.
+- **Volver al índice anterior:** ya no hay flag. Desde la migración `0011` el vector único por
+  nota no existe; volver atrás requiere el código anterior a `eliminar-embedding-por-nota`,
+  `alembic downgrade` a `0010` (recrea la columna vacía) y restaurar el backup de `noticias` o
+  correr `embed --reindexar` con ese código.
 
 ---
 

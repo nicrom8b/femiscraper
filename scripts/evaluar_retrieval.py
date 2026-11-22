@@ -43,7 +43,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
-from femiscraper.config import settings  # noqa: E402
 from femiscraper.embeddings.fragmentos import (  # noqa: E402
     fragmentar,
     texto_de_fragmento,
@@ -254,7 +253,7 @@ def main() -> int:
     parser.add_argument(
         "--indice-bd",
         action="store_true",
-        help="evalúa también el índice desplegado en la base (según FRAGMENTOS_ACTIVOS)",
+        help="evalúa también el índice desplegado en la base (fragmentos)",
     )
     args = parser.parse_args()
     rutas = dict(r.split("=", 1) for r in args.ruta_modelo)
@@ -299,7 +298,7 @@ def main() -> int:
             sistemas[INDICE_BD], duraciones[INDICE_BD] = rankear_indice_bd(
                 embedder, ids, queries, profundidad
             )
-            indexado[INDICE_BD] = {"fragmentos_activos": settings.FRAGMENTOS_ACTIVOS}
+            indexado[INDICE_BD] = {"indice": "noticia_fragmentos"}
     bm25 = BM25Index(list(zip(ids, textos)))
     sistemas["BM25 (baseline)"] = [[d for d, _ in bm25.query(q, profundidad)] for q in queries]
     if E5 in sistemas:

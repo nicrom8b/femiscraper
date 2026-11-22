@@ -198,17 +198,15 @@ def test_no_aplica_degrada_la_clasificacion_a_irrelevante(db_session, make_raw_a
 
 
 def test_no_aplica_saca_la_noticia_del_indice_rag(db_session, make_raw_article):
-    """El índice RAG es `embedding IS NOT NULL`, así que hay que borrar el vector.
+    """El índice RAG son los fragmentos, así que hay que borrarlos.
 
-    Marcar `irrelevante` no alcanza: `buscar_por_similitud` filtra por embedding
-    y solo aplica el filtro de clasificación si se lo pasan.
+    Marcar `irrelevante` no alcanza: `buscar_por_similitud` solo aplica el
+    filtro de clasificación si se lo pasan.
     """
     n = _crear(db_session, make_raw_article, "https://a.com/indice")
-    n.embedding = [0.1] * 768
-    n.embedding_model = "intfloat/multilingual-e5-base"
-    db_session.flush()
-
     repo = NoticiaRepository(db_session)
+    repo.guardar_fragmentos(n.id, [("contenido", [0.1] * 768)], "intfloat/multilingual-e5-base")
+
     repo.persistir_extraccion(
         n.id,
         tipo_caso="no_aplica",
@@ -216,17 +214,17 @@ def test_no_aplica_saca_la_noticia_del_indice_rag(db_session, make_raw_article):
         llm_model="openai/deepseek-v4-flash",
     )
     db_session.flush()
-    assert n.embedding is None
+    assert n.fragmentos == []
     assert n.embedding_model is None
+    assert n.embedding_at is None
 
 
 def test_clasificacion_normal_no_toca_capa1_ni_embedding(db_session, make_raw_article):
     """Un `contexto` es un caso del tema: sigue relevante y sigue indexado."""
     n = _crear(db_session, make_raw_article, "https://a.com/ok")
-    n.embedding = [0.1] * 768
-    db_session.flush()
-
     repo = NoticiaRepository(db_session)
+    repo.guardar_fragmentos(n.id, [("contenido", [0.1] * 768)], "intfloat/multilingual-e5-base")
+
     repo.persistir_extraccion(
         n.id,
         tipo_caso="contexto",
@@ -235,7 +233,8 @@ def test_clasificacion_normal_no_toca_capa1_ni_embedding(db_session, make_raw_ar
     )
     db_session.flush()
     assert n.clasificacion == "relevante"
-    assert n.embedding is not None
+    assert len(n.fragmentos) == 1
+    assert n.embedding_at is not None
 
 
 def test_resetear_extraccion_llm_solo_toca_lo_automatico(db_session, make_raw_article):

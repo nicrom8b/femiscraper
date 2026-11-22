@@ -105,7 +105,7 @@ def test_buscar_por_similitud_filtra_por_tipo_caso(db_session, make_raw_article)
     vec = [1.0] * 768
     repo = NoticiaRepository(db_session)
     for n in (fem, ctx, duda):
-        repo.guardar_embedding(n.id, vec, "test-model")
+        repo.guardar_fragmentos(n.id, [("contenido", vec)], "test-model")
 
     rows = repo.buscar_por_similitud(
         vec, top_k=10, filtros={"fuente": [FUENTE], "tipo_caso": ["femicidio"]}

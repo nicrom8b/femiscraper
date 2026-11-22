@@ -1,7 +1,7 @@
 """Tabla `noticia_fragmentos`: persistencia, estado de indexado y búsqueda agrupada."""
 
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 from sqlalchemy import delete, select
@@ -51,11 +51,6 @@ def _fragmentos(db_session, noticia_id: int) -> list[NoticiaFragmento]:
     )
 
 
-@pytest.fixture
-def fragmentos_activos(monkeypatch):
-    monkeypatch.setattr(settings, "FRAGMENTOS_ACTIVOS", True)
-
-
 # --- guardar_fragmentos -----------------------------------------------------
 
 def test_guardar_fragmentos_persiste_y_marca_indexada(db_session, make_raw_article):
@@ -71,7 +66,6 @@ def test_guardar_fragmentos_persiste_y_marca_indexada(db_session, make_raw_artic
     ]
     assert n.embedding_model == "modelo-x"
     assert n.embedding_at is not None
-    assert n.embedding is None
 
 
 def test_guardar_fragmentos_reemplaza_los_anteriores(db_session, make_raw_article):
@@ -137,16 +131,15 @@ def test_borrar_la_nota_borra_sus_fragmentos(db_session, make_raw_article):
 def test_quitar_del_indice_borra_fragmentos_y_estado(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     n = _nota(db_session, make_raw_article, "quitar")
-    n.embedding = _vec(0.1, 1)
     repo.guardar_fragmentos(n.id, [("a", _vec(0.1, 1)), ("b", _vec(0.1, 2))], "m")
 
     repo.quitar_del_indice(n.id)
 
     assert _fragmentos(db_session, n.id) == []
-    assert n.embedding is None and n.embedding_model is None and n.embedding_at is None
+    assert n.embedding_model is None and n.embedding_at is None
 
 
-def test_no_aplica_saca_la_nota_del_indice(db_session, make_raw_article, fragmentos_activos):
+def test_no_aplica_saca_la_nota_del_indice(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     n = _nota(db_session, make_raw_article, "no-aplica")
     repo.guardar_fragmentos(n.id, [(f"v{i}", _vec(0.01, i + 1)) for i in range(3)], "m")
@@ -164,7 +157,6 @@ def test_no_aplica_saca_la_nota_del_indice(db_session, make_raw_article, fragmen
 def test_pendientes_usa_embedding_at(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     vieja = _nota(db_session, make_raw_article, "pend-vieja")
-    vieja.embedding = _vec(0.1, 1)  # vector viejo, sin estado de indexado
     indexada = _nota(db_session, make_raw_article, "pend-indexada")
     repo.guardar_fragmentos(indexada.id, [("a", _vec(0.1, 1))], "m")
     db_session.flush()
@@ -188,7 +180,7 @@ def test_pendientes_con_reindexar_incluye_las_indexadas(db_session, make_raw_art
 
 # --- búsqueda agrupada por nota ----------------------------------------------
 
-def test_cada_nota_aparece_una_sola_vez(db_session, make_raw_article, fragmentos_activos):
+def test_cada_nota_aparece_una_sola_vez(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     acaparadora = _nota(db_session, make_raw_article, "una-vez-top")
     # 60 fragmentos muy cercanos: más que el sobre-muestreo inicial (40)
@@ -209,7 +201,7 @@ def test_cada_nota_aparece_una_sola_vez(db_session, make_raw_article, fragmentos
     assert distancias == sorted(distancias)
 
 
-def test_distancia_es_la_del_mejor_fragmento(db_session, make_raw_article, fragmentos_activos):
+def test_distancia_es_la_del_mejor_fragmento(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     n = _nota(db_session, make_raw_article, "mejor")
     repo.guardar_fragmentos(
@@ -221,7 +213,7 @@ def test_distancia_es_la_del_mejor_fragmento(db_session, make_raw_article, fragm
     assert [(x.id, round(d, 4)) for x, d in result] == [(n.id, 0.12)]
 
 
-def test_coincidencia_en_el_ultimo_fragmento(db_session, make_raw_article, fragmentos_activos):
+def test_coincidencia_en_el_ultimo_fragmento(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     larga = _nota(db_session, make_raw_article, "final-larga")
     repo.guardar_fragmentos(
@@ -238,7 +230,7 @@ def test_coincidencia_en_el_ultimo_fragmento(db_session, make_raw_article, fragm
     assert round(result[0][1], 4) == 0.05
 
 
-def test_filtro_selectivo_devuelve_top_k_completo(db_session, make_raw_article, fragmentos_activos):
+def test_filtro_selectivo_devuelve_top_k_completo(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     # 80 notas que NO cumplen el filtro y están más cerca de la consulta
     for i in range(80):
@@ -259,7 +251,7 @@ def test_filtro_selectivo_devuelve_top_k_completo(db_session, make_raw_article, 
     assert [n.id for n, _ in result] == cumplen[:5]
 
 
-def test_menos_notas_que_top_k(db_session, make_raw_article, fragmentos_activos):
+def test_menos_notas_que_top_k(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     ids = []
     for i in range(3):
@@ -272,7 +264,7 @@ def test_menos_notas_que_top_k(db_session, make_raw_article, fragmentos_activos)
     assert [n.id for n, _ in result] == ids
 
 
-def test_nota_con_muchos_fragmentos_no_tapa_al_resto(db_session, make_raw_article, fragmentos_activos):
+def test_nota_con_muchos_fragmentos_no_tapa_al_resto(db_session, make_raw_article):
     """Aunque una nota llene varias veces el sobre-muestreo, salen `top_k` notas."""
     repo = NoticiaRepository(db_session)
     enorme = _nota(db_session, make_raw_article, "enorme")
@@ -290,21 +282,32 @@ def test_nota_con_muchos_fragmentos_no_tapa_al_resto(db_session, make_raw_articl
     assert [n.id for n, _ in result] == [enorme.id, *resto]
 
 
-def test_sin_fragmentos_devuelve_vacio(db_session, make_raw_article, fragmentos_activos):
+def test_sin_fragmentos_devuelve_vacio(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     _nota(db_session, make_raw_article, "sin-frag")
 
     assert repo.buscar_por_similitud(_consulta(), top_k=5, filtros={"fuente": FUENTE}) == []
 
 
-def test_flag_desactivado_usa_el_vector_de_la_nota(db_session, make_raw_article):
-    assert settings.FRAGMENTOS_ACTIVOS is False
+def test_indexada_sin_fragmentos_no_aparece(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
-    solo_vector = _nota(db_session, make_raw_article, "flag-vector")
-    repo.guardar_embedding(solo_vector.id, _vec(0.1, 1), "m")
-    solo_fragmentos = _nota(db_session, make_raw_article, "flag-frag")
-    repo.guardar_fragmentos(solo_fragmentos.id, [("f", _vec(0.01, 2))], "m")
+    huerfana = _nota(db_session, make_raw_article, "huerfana")
+    huerfana.embedding_model = "m"
+    huerfana.embedding_at = datetime.now(timezone.utc)
+    con_frag = _nota(db_session, make_raw_article, "con-frag")
+    repo.guardar_fragmentos(con_frag.id, [("f", _vec(0.01, 2))], "m")
+    db_session.flush()
 
     result = repo.buscar_por_similitud(_consulta(), top_k=10, filtros={"fuente": FUENTE})
 
-    assert [n.id for n, _ in result] == [solo_vector.id]
+    assert [n.id for n, _ in result] == [con_frag.id]
+
+
+def test_noticias_no_tiene_columna_ni_indice_de_vector(db_session):
+    from sqlalchemy import inspect
+
+    insp = inspect(db_session.connection())
+    assert "embedding" not in {c["name"] for c in insp.get_columns("noticias")}
+    assert "idx_noticias_embedding_hnsw" not in {i["name"] for i in insp.get_indexes("noticias")}
+    assert not hasattr(Noticia, "embedding")
+    assert not hasattr(NoticiaRepository, "guardar_embedding")

@@ -1,6 +1,5 @@
 from datetime import date
 
-import pytest
 
 from femiscraper.config import settings
 from femiscraper.storage.repository import GuardarResult, NoticiaRepository
@@ -58,7 +57,7 @@ def test_guardar_nuevo_retorna_guardada(db_session, make_raw_article):
     assert noticia is not None
     assert noticia.url == articulo.url
     assert noticia.clasificacion == "sin_clasificar"
-    assert noticia.embedding is None
+    assert noticia.embedding_at is None
 
 
 def test_guardar_duplicado_retorna_duplicada(db_session, make_raw_article):
@@ -179,12 +178,12 @@ def test_pendientes_include_unclassified_agrega_sin_clasificar(db_session, make_
         assert n.clasificacion != "irrelevante"
 
 
-def test_pendientes_excluye_noticias_con_embedding(db_session, make_raw_article):
+def test_pendientes_excluye_noticias_indexadas(db_session, make_raw_article):
     repo = NoticiaRepository(db_session)
     noticias = _insert_with_clasificacion(db_session, make_raw_article, "pend3-fem", "relevante", 3)
-    # Guardar embedding solo en la primera
+    # Indexar solo la primera
     vec = _unit_vec(settings.EMBEDDING_DIM)
-    repo.guardar_embedding(noticias[0].id, vec, "test-model")
+    repo.guardar_fragmentos(noticias[0].id, [("contenido", vec)], "test-model")
 
     result = list(repo.pendientes_de_embedding())
 
@@ -207,61 +206,6 @@ def test_pendientes_orden_fecha_desc(db_session, make_raw_article):
 
 
 # ---------------------------------------------------------------------------
-# Tests F4: guardar_embedding
-# ---------------------------------------------------------------------------
-
-def test_guardar_embedding_persiste_vector_modelo_y_timestamp(db_session, make_raw_article):
-    from datetime import datetime, timezone
-
-    repo = NoticiaRepository(db_session)
-    _, noticia = repo.guardar(make_raw_article(url="https://emb-test.com/1"))
-    noticia.clasificacion = "relevante"
-    db_session.flush()
-
-    vec = _unit_vec(settings.EMBEDDING_DIM)
-    t_antes = datetime.now(timezone.utc)
-    repo.guardar_embedding(noticia.id, vec, "intfloat/multilingual-e5-base")
-    db_session.refresh(noticia)
-
-    assert noticia.embedding is not None
-    assert len(noticia.embedding) == settings.EMBEDDING_DIM
-    assert noticia.embedding_model == "intfloat/multilingual-e5-base"
-    assert noticia.embedding_at is not None
-    assert noticia.embedding_at >= t_antes
-
-
-def test_guardar_embedding_sobrescribe_existente_actualiza_audit(db_session, make_raw_article):
-    import time
-
-    repo = NoticiaRepository(db_session)
-    _, noticia = repo.guardar(make_raw_article(url="https://emb-test.com/2"))
-    noticia.clasificacion = "relevante"
-    db_session.flush()
-
-    vec_a = _unit_vec(settings.EMBEDDING_DIM, 0)
-    repo.guardar_embedding(noticia.id, vec_a, "modelo_A")
-    db_session.refresh(noticia)
-    t1 = noticia.embedding_at
-
-    time.sleep(0.01)
-    vec_b = _unit_vec(settings.EMBEDDING_DIM, 1)
-    repo.guardar_embedding(noticia.id, vec_b, "modelo_B")
-    db_session.refresh(noticia)
-
-    assert noticia.embedding_model == "modelo_B"
-    assert noticia.embedding_at > t1
-
-
-def test_guardar_embedding_dim_mismatch_levanta_error(db_session, make_raw_article):
-    repo = NoticiaRepository(db_session)
-    _, noticia = repo.guardar(make_raw_article(url="https://emb-test.com/3"))
-
-    vec_malo = [0.1] * (settings.EMBEDDING_DIM + 1)
-    with pytest.raises(ValueError, match="dim mismatch"):
-        repo.guardar_embedding(noticia.id, vec_malo, "modelo")
-
-
-# ---------------------------------------------------------------------------
 # Tests F4: buscar_por_similitud
 # ---------------------------------------------------------------------------
 
@@ -271,7 +215,7 @@ def _insert_with_embedding(db_session, make_raw_article, url: str, clasificacion
     if noticia:
         noticia.clasificacion = clasificacion
         db_session.flush()
-        repo.guardar_embedding(noticia.id, vec, "test-model")
+        repo.guardar_fragmentos(noticia.id, [("contenido", vec)], "test-model")
         db_session.refresh(noticia)
     return noticia
 
@@ -334,7 +278,7 @@ def test_buscar_por_similitud_excluye_sin_embedding(db_session, make_raw_article
 
     result = repo.buscar_por_similitud(_unit_vec(dim, 0), top_k=50)
 
-    assert all(n.embedding is not None for n, _ in result)
+    assert all(n.embedding_at is not None for n, _ in result)
 
 
 def test_buscar_por_similitud_top_k_mayor_que_universo(db_session, make_raw_article):
@@ -370,19 +314,19 @@ def test_buscar_por_similitud_filtro_fuente_lista(db_session, make_raw_article):
     if n1:
         n1.clasificacion = "relevante"
         db_session.flush()
-        repo.guardar_embedding(n1.id, _unit_vec(dim, 60), "test-model")
+        repo.guardar_fragmentos(n1.id, [("contenido", _unit_vec(dim, 60))], "test-model")
 
     _, n2 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-pre", fuente="pregon"))
     if n2:
         n2.clasificacion = "relevante"
         db_session.flush()
-        repo.guardar_embedding(n2.id, _unit_vec(dim, 61), "test-model")
+        repo.guardar_fragmentos(n2.id, [("contenido", _unit_vec(dim, 61))], "test-model")
 
     _, n3 = repo.guardar(make_raw_article(url="https://sim-test.com/fuente-otro", fuente="eltribuno"))
     if n3:
         n3.clasificacion = "relevante"
         db_session.flush()
-        repo.guardar_embedding(n3.id, _unit_vec(dim, 62), "test-model")
+        repo.guardar_fragmentos(n3.id, [("contenido", _unit_vec(dim, 62))], "test-model")
 
     result = repo.buscar_por_similitud(
         _unit_vec(dim, 0), top_k=10, filtros={"fuente": ["todojujuy", "pregon"]}

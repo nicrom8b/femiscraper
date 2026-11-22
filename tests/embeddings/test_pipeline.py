@@ -83,7 +83,7 @@ def test_pipeline_procesa_solo_pendientes(db_session, make_raw_article, fake_emb
     # femicidio ya embebida → no debe procesarse
     n4 = _insert_noticia(db_session, make_raw_article, "https://p-test.com/f4", "relevante")
     if n4:
-        repo.guardar_embedding(n4.id, [0.0] * settings.EMBEDDING_DIM, "fake")
+        repo.guardar_fragmentos(n4.id, [("contenido", [0.0] * settings.EMBEDDING_DIM)], "fake")
 
     pipeline = EmbeddingPipeline(fake_embedder, repo, batch_size=32)
     stats = pipeline.run()
@@ -149,8 +149,6 @@ def test_pipeline_persiste_embedding_model_y_at(db_session, make_raw_article):
     db_session.refresh(n)
     assert n.embedding_model == "safe-fake"
     assert n.embedding_at is not None
-    # El vector único por nota ya no se escribe: el índice son los fragmentos
-    assert n.embedding is None
     assert [f.embedding_model for f in _fragmentos(db_session, n.id)] == ["safe-fake"]
 
 
@@ -281,8 +279,6 @@ def test_pipeline_nota_larga_se_indexa_completa(db_session, make_raw_article):
     frags = _fragmentos(db_session, n.id)
     assert [f.orden for f in frags] == [0, 1, 2, 3]
     assert stats.fragmentos >= 4
-    db_session.refresh(n)
-    assert n.embedding is None
     # No se pierde texto: la primera y la última palabra quedaron indexadas
     assert frags[0].texto.startswith("palabra0 ")
     assert frags[-1].texto.endswith(" palabra999")

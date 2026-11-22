@@ -15,7 +15,6 @@ def _make_mock_noticia(id: int = 1):
     n.fecha = date(2025, 1, 1)
     n.url = f"https://example.com/{id}"
     n.contenido = "contenido secreto"
-    n.embedding = [0.1] * 768
     return n
 
 

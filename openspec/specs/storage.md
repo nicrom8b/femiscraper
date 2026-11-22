@@ -3,7 +3,7 @@
 **Capacidad:** `storage`
 **Fase TF:** F2 (modelo base) → F3 (campos NLP/UFEM) → F4 (embedding)
 **Estado:** base — validado con co-directora 2026-04-18
-**Última actualización:** 2026-04-18
+**Última actualización:** 2026-11-22 (vector por nota eliminado)
 
 ---
 
@@ -114,7 +114,7 @@ class Lugar(BaseModel):
 | `idx_fuente` | `fuente` | consultas por medio |
 | `idx_departamento` | `departamento` | consultas geográficas |
 | `idx_victimas_gin` | `victimas` USING GIN | búsqueda en JSONB (F5/F6) |
-| `idx_noticias_embedding_hnsw` | `embedding` USING HNSW (`vector_cosine_ops`) | búsqueda ANN por similitud coseno (F4/F5) |
+| ~~`idx_noticias_embedding_hnsw`~~ | ~~`embedding` USING HNSW~~ | eliminado en la migración `0011` (`eliminar-embedding-por-nota`); el índice ANN vive en `noticia_fragmentos` |
 
 ---
 
@@ -189,8 +189,8 @@ class Noticia(Base):
     victima_pueblo_orig  = Column(Boolean, nullable=True)
     victima_discapacidad = Column(Boolean, nullable=True)
 
-    # Embedding (F4)
-    embedding       = Column(Vector(768), nullable=True)
+    # Estado de indexado. `embedding` (vector único) se eliminó en la migración 0011:
+    # los vectores viven en `noticia_fragmentos` (ver `openspec/specs/storage/spec.md`).
     embedding_model = Column(String(100), nullable=True)
     embedding_at    = Column(DateTime(timezone=True), nullable=True)
 ```
@@ -225,7 +225,7 @@ class NoticiaRepository:
 
     # --- F4: embeddings ---
     def pendientes_de_embedding(self, include_unclassified: bool = False) -> Iterator[Noticia]: ...
-    def guardar_embedding(self, id: int, vector: list[float], model: str) -> None: ...
+    def guardar_fragmentos(self, id: int, fragmentos: list[tuple[str, list[float]]], model: str) -> None: ...
     def buscar_por_similitud(self, query_vec: list[float], top_k: int = 5, filtros: dict | None = None) -> list[tuple[Noticia, float]]: ...
 
     # --- F5/F6: consultas RAG y MCP ---
@@ -422,7 +422,7 @@ La tabla `noticias` SHALL NO incluir `chroma_id` ni `embeddings_ok`. Estas SHALL
 - WHEN se itera `repo.pendientes_de_embedding()` sobre una BD con noticias de varias fechas
 - THEN las noticias se entregan en orden `fecha DESC` (más reciente primero)
 
-**REQ-STR-14: NoticiaRepository persiste embedding con auditoría**
+**REQ-STR-14: NoticiaRepository persiste embedding con auditoría** — *Reemplazado por `guardar_fragmentos` (`openspec/specs/storage/spec.md`); `guardar_embedding` se eliminó en `eliminar-embedding-por-nota`.*
 `NoticiaRepository` SHALL exponer `guardar_embedding(id: int, vector: list[float], model: str) -> None` que actualice los campos `embedding`, `embedding_model` y `embedding_at` en una sola transacción. Si la longitud del vector difiere de `settings.EMBEDDING_DIM`, SHALL fallar con error claro sin modificar la fila.
 
 - WHEN se llama `repo.guardar_embedding(noticia.id, [0.1, 0.2, ...], "intfloat/multilingual-e5-base")`
@@ -434,7 +434,7 @@ La tabla `noticias` SHALL NO incluir `chroma_id` ni `embeddings_ok`. Estas SHALL
 - WHEN se llama `repo.guardar_embedding(id, vector, model)` con longitud de vector distinta a `settings.EMBEDDING_DIM`
 - THEN la operación falla con error claro indicando el mismatch de dimensiones AND la fila no se modifica
 
-**REQ-STR-15: NoticiaRepository busca por similitud coseno con filtros opcionales**
+**REQ-STR-15: NoticiaRepository busca por similitud coseno con filtros opcionales** — *La búsqueda es sobre `noticia_fragmentos`; ver «buscar_por_similitud devuelve notas puntuadas por su mejor fragmento» en `openspec/specs/storage/spec.md`.*
 `NoticiaRepository` SHALL exponer `buscar_por_similitud(query_vec: list[float], top_k: int = 5, filtros: dict | None = None) -> list[tuple[Noticia, float]]` que retorne los top-k vecinos por distancia coseno ascendente, con filtros opcionales aplicados como condiciones AND. Claves soportadas en `filtros`: `clasificacion: str`, `fuente: str`, `fecha_desde: date`, `fecha_hasta: date`. Noticias con `embedding IS NULL` SHALL ser excluidas.
 
 - WHEN la BD tiene 100 noticias con embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=5)`
@@ -452,7 +452,7 @@ La tabla `noticias` SHALL NO incluir `chroma_id` ni `embeddings_ok`. Estas SHALL
 - WHEN la BD tiene 10 noticias con embedding y se llama `repo.buscar_por_similitud(query_vec, top_k=50)`
 - THEN se retornan exactamente 10 tuplas (no levanta excepción)
 
-**REQ-STR-16: Índice HNSW sobre la columna embedding**
+**REQ-STR-16: Índice HNSW sobre la columna embedding** — *Eliminado junto con la columna en la migración `0011`.*
 El sistema SHALL incluir una migración Alembic `0003_hnsw_index.py` que cree el índice `idx_noticias_embedding_hnsw` con:
 - Algoritmo: HNSW.
 - Operador: `vector_cosine_ops` (distancia coseno).

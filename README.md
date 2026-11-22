@@ -224,7 +224,6 @@ documentación.
 | `DELAY_ARTICULO` / `DELAY_PAGINA` | no | `2.0` / `3.0` | Pausas entre requests (s) |
 | `EMBEDDING_MODEL` | no | `intfloat/multilingual-e5-base` | Modelo de embeddings |
 | `EMBEDDING_DIM` | no | `768` | Dimensión del vector (debe coincidir con el schema) |
-| `FRAGMENTOS_ACTIVOS` | no | `false` | Búsqueda sobre el índice por fragmentos (`true` en producción) |
 | `EMBEDDING_THREADS` | no | `2` | Tope de hilos de CPU del modelo de embeddings |
 | `EMBEDDING_MODEL_PATH` | no | vacío | Directorio local con los pesos del modelo |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | no | `0.0.0.0` / `8001` / `/mcp` | Servidor MCP |

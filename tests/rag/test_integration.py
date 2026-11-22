@@ -40,7 +40,7 @@ def test_retriever_returns_results(db_session, make_raw_article):
         device="cpu",
     )
     vec = embedder.embed_documents([n.contenido])[0]
-    repo.guardar_embedding(n.id, vec, "/tmp/multilingual-e5-base")
+    repo.guardar_fragmentos(n.id, [("contenido", vec)], "/tmp/multilingual-e5-base")
 
     retriever = Retriever(embedder, repo, top_k=5)
     result = retriever.retrieve("femicidio en Jujuy")
@@ -81,7 +81,7 @@ def test_retriever_with_filters(db_session, make_raw_article):
             n.tipo_caso = "femicidio"
             db_session.flush()
             vec = embedder.embed_documents([n.contenido])[0]
-            repo.guardar_embedding(n.id, vec, "/tmp/multilingual-e5-base")
+            repo.guardar_fragmentos(n.id, [("contenido", vec)], "/tmp/multilingual-e5-base")
 
     filtros = RAGFilters(fuente=["todojujuy"])
     retriever = Retriever(embedder, repo, top_k=5)

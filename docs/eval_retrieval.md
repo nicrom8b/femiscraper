@@ -253,7 +253,7 @@ de modelo (cambio OpenSpec `indexar-notas-fragmentadas`).
 **Reproducir** (el modelo en disco y la base por túnel; ver `ARCHITECTURE.md` § 13.3):
 
 ```bash
-FRAGMENTOS_ACTIVOS=true python scripts/evaluar_retrieval.py --json salida.json \
+python scripts/evaluar_retrieval.py --json salida.json \
     --modelos multilingual-e5-base \
     --ruta-modelo multilingual-e5-base=/tmp/multilingual-e5-base --indice-bd
 ```
