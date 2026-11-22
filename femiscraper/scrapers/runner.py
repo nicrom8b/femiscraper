@@ -27,6 +27,8 @@ class ScrapeStats:
     guardadas: int = field(default=0)
     duplicadas: int = field(default=0)
     invalidas: int = field(default=0)
+    # Tipo y mensaje de la excepción si el scraper falló; None si terminó bien.
+    error: str | None = field(default=None)
 
 
 class ScraperRunner:
@@ -55,11 +57,11 @@ class ScraperRunner:
                 scraper = futures[future]
                 try:
                     stats = future.result()
-                except Exception:
+                except Exception as exc:
                     logger.exception(
                         "Error inesperado en future del scraper %s", scraper.fuente
                     )
-                    stats = ScrapeStats(fuente=scraper.fuente)
+                    stats = ScrapeStats(fuente=scraper.fuente, error=f"{type(exc).__name__}: {exc}")
                 results.append(stats)
         return results
 
@@ -70,8 +72,9 @@ class ScraperRunner:
                 repo = NoticiaRepository(session)
                 self._scrape_into(scraper, repo, stats)
                 session.commit()
-        except Exception:
+        except Exception as exc:
             logger.exception("Error ejecutando scraper %s", scraper.fuente)
+            stats.error = f"{type(exc).__name__}: {exc}"
         logger.info(
             "[%s] guardadas=%d duplicadas=%d invalidas=%d",
             stats.fuente, stats.guardadas, stats.duplicadas, stats.invalidas,

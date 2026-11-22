@@ -113,3 +113,16 @@ def test_integracion_guardar_y_deduplicar(db_session, articulo_html, listado_htm
 
     result2, _ = repo.guardar(articulos[0])
     assert result2 == GuardarResult.DUPLICADA
+
+
+def test_usa_user_agent_propio_porque_el_sitio_bloquea_navegadores():
+    """Desde el 2026-11-12 el sitio responde 403 a User-Agents de Chrome."""
+    from femiscraper.scrapers.base import DEFAULT_USER_AGENT, USER_AGENT_FEMISCRAPER
+    from femiscraper.scrapers.todojujuy import TodoJujuyScraper
+
+    qp = QuePasaJujuyScraper(fecha_limite=date(2025, 1, 1))
+    otro = TodoJujuyScraper(fecha_limite=date(2025, 1, 1))
+
+    assert qp._session.headers["User-Agent"] == USER_AGENT_FEMISCRAPER
+    assert "Chrome" not in USER_AGENT_FEMISCRAPER and "femiscraper" in USER_AGENT_FEMISCRAPER
+    assert otro._session.headers["User-Agent"] == DEFAULT_USER_AGENT

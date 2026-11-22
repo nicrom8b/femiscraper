@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     FECHA_LIMITE: date = date(2025, 1, 1)
     DB_URL: str
     LOG_LEVEL: str = "INFO"
+    # Mínimo de días sin notas nuevas antes de avisar por un medio en la ingesta;
+    # el umbral real de cada medio es max(este, 2 × p90 de sus huecos).
+    ALERTA_FUENTE_DIAS: int = 4
     DELAY_ARTICULO: float = 2.0
     DELAY_PAGINA: float = 3.0
     EMBEDDING_MODEL: str = "intfloat/multilingual-e5-base"

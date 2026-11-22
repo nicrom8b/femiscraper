@@ -67,7 +67,9 @@ def test_ingest_pipeline_incluye_stage_extraer() -> None:
         backoff_base = 30.0
 
     with patch("femiscraper.main.IngestPipeline") as mock_cls:
-        run_result = type("S", (), {"ok": True, "duracion_total_s": 0.0, "stages": []})()
+        from femiscraper.ingest import IngestStats
+
+        run_result = IngestStats(stages=[], skipped=False, duracion_total_s=0.0)
         mock_cls.return_value.run.return_value = run_result
         with pytest.raises(SystemExit):
             cmd_ingest(_Args())

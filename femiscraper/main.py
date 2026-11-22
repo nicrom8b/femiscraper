@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -552,14 +552,29 @@ def cmd_jurisdiccion(args: argparse.Namespace) -> None:
         print(format_resumen_jurisdiccion(resumen))
 
 
-def _ingest_stage_scrape() -> dict[str, int]:
+def _ingest_stage_scrape() -> dict:
+    from femiscraper.vigilancia import VENTANA_DIAS, avisos_fuentes
+
     scrapers = _build_scrapers(list(_SCRAPER_FACTORIES))
     runner = ScraperRunner(scrapers, SessionLocal)
     stats_list = runner.run()
+    hoy = date.today()
+    with SessionLocal() as session:
+        dias = NoticiaRepository(session).dias_con_notas_por_fuente(
+            desde=hoy - timedelta(days=VENTANA_DIAS)
+        )
+    avisos = avisos_fuentes(
+        [s.fuente for s in scrapers],
+        dias,
+        {s.fuente: s.error for s in stats_list if s.error},
+        hoy=hoy,
+        minimo=settings.ALERTA_FUENTE_DIAS,
+    )
     return {
         "guardadas": sum(s.guardadas for s in stats_list),
         "duplicadas": sum(s.duplicadas for s in stats_list),
         "invalidas": sum(s.invalidas for s in stats_list),
+        "avisos": avisos,
     }
 
 

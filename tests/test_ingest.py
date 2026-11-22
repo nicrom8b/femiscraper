@@ -295,3 +295,34 @@ class TestAdvisoryLockIntegration:
                 assert acquired_c is True
         finally:
             engine.dispose()
+
+
+class TestAvisos:
+    def test_la_etapa_puede_devolver_avisos_sin_fallar(self) -> None:
+        from femiscraper.ingest import IngestPipeline, format_resumen
+
+        stages = [
+            ("scrape", lambda: {"guardadas": 2, "avisos": ["quepasajujuy: el scraper falló (X)", "pregon: sin notas"]}),
+            ("classify", lambda: {"clasificadas": 2}),
+        ]
+
+        stats = IngestPipeline(stages, sleep=lambda s: None).run()
+        resumen = format_resumen(stats)
+
+        assert stats.ok is True
+        assert [s.nombre for s in stats.stages] == ["scrape", "classify"]
+        assert stats.stages[0].detalle == {"guardadas": 2}
+        assert stats.avisos == ["quepasajujuy: el scraper falló (X)", "pregon: sin notas"]
+        lineas = resumen.splitlines()
+        i = next(n for n, linea in enumerate(lineas) if linea.strip().startswith("scrape:"))
+        assert lineas[i + 1].strip() == "AVISO quepasajujuy: el scraper falló (X)"
+        assert lineas[i + 2].strip() == "AVISO pregon: sin notas"
+        assert "TOTAL: ok con avisos (2)" in lineas[-1]
+
+    def test_sin_avisos_el_total_dice_ok(self) -> None:
+        from femiscraper.ingest import IngestPipeline, format_resumen
+
+        stats = IngestPipeline([("scrape", lambda: {"guardadas": 1})], sleep=lambda s: None).run()
+
+        assert stats.avisos == []
+        assert "TOTAL: ok  (" in format_resumen(stats).splitlines()[-1]

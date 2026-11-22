@@ -582,6 +582,20 @@ class NoticiaRepository:
     def revisiones(self) -> list[RevisionCapa2]:
         return list(self._session.scalars(select(RevisionCapa2).order_by(RevisionCapa2.id)))
 
+    def dias_con_notas_por_fuente(self, desde: date) -> dict[str, list[date]]:
+        """Días distintos con notas guardadas (`fecha_scraping`) por fuente, desde `desde`."""
+        dia = func.date(Noticia.fecha_scraping)
+        filas = self._session.execute(
+            select(Noticia.fuente, dia)
+            .where(Noticia.fecha_scraping >= desde)
+            .group_by(Noticia.fuente, dia)
+            .order_by(Noticia.fuente, dia)
+        ).all()
+        resultado: dict[str, list[date]] = {}
+        for fuente, d in filas:
+            resultado.setdefault(fuente, []).append(d)
+        return resultado
+
     def correcciones_para_exportar(self) -> list:
         """Notas corregidas a mano a un tipo del set dorado, con la nota de su última revisión."""
         ultima = (

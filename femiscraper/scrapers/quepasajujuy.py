@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from femiscraper.scrapers.base import BaseScraper, RawArticle
+from femiscraper.scrapers.base import USER_AGENT_FEMISCRAPER, BaseScraper, RawArticle
 
 if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
@@ -23,6 +23,9 @@ _MESES_ABREV = {
 class QuePasaJujuyScraper(BaseScraper):
 
     def __init__(self, **kwargs):
+        # El sitio responde 403 a los User-Agent de navegador (desde el
+        # 2026-11-12) y acepta uno que se identifica; su robots.txt permite todo.
+        kwargs.setdefault("user_agent", USER_AGENT_FEMISCRAPER)
         super().__init__(**kwargs)
         self._session.verify = False  # quepasajujuy.com.ar usa cert auto-firmado
 

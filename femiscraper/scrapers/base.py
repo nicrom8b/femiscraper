@@ -12,6 +12,10 @@ DEFAULT_USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 
+# User-Agent que se identifica como lo que es. Para medios que bloquean los de
+# navegador (quepasajujuy, desde el 2026-11-12, responde 403 a cualquier Chrome).
+USER_AGENT_FEMISCRAPER = "femiscraper/1.0 (investigación académica UNJu)"
+
 _RETRY_BACKOFFS = [5, 15, 45]
 
 

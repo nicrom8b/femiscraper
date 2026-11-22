@@ -192,7 +192,21 @@ def test_excepcion_aislada_devuelve_zeros(patched_repo):
     runner = ScraperRunner([falla, ok1, ok2], _session_factory, max_workers=3)
     stats_list = runner.run()
     falla_stats = next(s for s in stats_list if s.fuente == "falla")
-    assert falla_stats == ScrapeStats(fuente="falla", guardadas=0, duplicadas=0, invalidas=0)
+    assert falla_stats == ScrapeStats(
+        fuente="falla", guardadas=0, duplicadas=0, invalidas=0, error="RuntimeError: boom"
+    )
     assert all(
         s.guardadas == 1 for s in stats_list if s.fuente in {"ok1", "ok2"}
     )
+
+
+def test_scraper_que_falla_queda_identificado_con_su_error(patched_repo):
+    patched_repo(_mock_repo([GuardarResult.GUARDADA]))
+    ok = _mock_scraper("bien", [_raw()])
+    roto = _mock_scraper("roto", [], raises=RuntimeError("GET falló tras 3 reintentos: https://x"))
+
+    stats = {s.fuente: s for s in ScraperRunner([ok, roto], _session_factory).run()}
+
+    assert stats["roto"].error == "RuntimeError: GET falló tras 3 reintentos: https://x"
+    assert stats["bien"].error is None
+    assert stats["bien"].guardadas == 1

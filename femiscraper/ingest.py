@@ -24,6 +24,8 @@ class StageResult:
     intentos: int
     duracion_s: float
     detalle: dict[str, int]
+    # Problemas que no hacen fallar la etapa (p.ej. un medio caído en `scrape`).
+    avisos: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -35,6 +37,10 @@ class IngestStats:
     @property
     def ok(self) -> bool:
         return all(stage.ok for stage in self.stages)
+
+    @property
+    def avisos(self) -> list[str]:
+        return [aviso for stage in self.stages for aviso in stage.avisos]
 
 
 class IngestPipeline:
@@ -86,13 +92,15 @@ class IngestPipeline:
         while True:
             intentos += 1
             try:
-                detalle = stage()
+                detalle = dict(stage())
+                avisos = list(detalle.pop("avisos", []))
                 return StageResult(
                     nombre=nombre,
                     ok=True,
                     intentos=intentos,
                     duracion_s=time.monotonic() - t0,
                     detalle=detalle,
+                    avisos=avisos,
                 )
             except (KeyboardInterrupt, SystemExit):
                 raise
@@ -117,7 +125,10 @@ def format_resumen(stats: IngestStats) -> str:
         lines.append(
             f"  {stage.nombre}: {estado}  intentos={stage.intentos}  {detalle_str}  ({stage.duracion_s:.1f}s)"
         )
+        lines.extend(f"    AVISO {aviso}" for aviso in stage.avisos)
     estado_total = "ok" if stats.ok else "FALLO"
+    if stats.ok and stats.avisos:
+        estado_total = f"ok con avisos ({len(stats.avisos)})"
     lines.append(f"  TOTAL: {estado_total}  ({stats.duracion_total_s:.1f}s)")
     return "\n".join(lines)
 

@@ -300,10 +300,10 @@ produce; una página vacía corta el recorrido.
 | `SomosJujuyScraper` | `somosjujuy` | HTML paginado | Fecha en JSON-LD |
 | `JujuyAlMomentoScraper` | `jujuyalmomento` | HTML paginado | Fecha en JSON-LD |
 | `ElSubmarinoScraper` | `elsubmarino` | HTML, 2 tags | `femicidio` + `violencia-de-genero` |
-| `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos |
+| `PregonScraper` | `pregon` | AJAX | Header `X-Requested-With`; IDs pueden ser negativos. El sitio no publica desde el 2026-11-05 |
 | `TodoJujuyScraper` | `todojujuy` | HTML paginado | Fecha en texto ("19 de abril de 2026") |
-| `QuePasaJujuyScraper` | `quepasajujuy` | `?page=N` | Fecha en español abreviado |
-| `JujuyNoticiasScraper` | `jujuynoticias` | WP REST API | `search=policial` |
+| `QuePasaJujuyScraper` | `quepasajujuy` | `?page=N` | Fecha en español abreviado. **User-Agent propio** (`femiscraper/1.0 (investigación académica UNJu)`): desde el 2026-11-12 el sitio responde 403 a cualquier User-Agent de navegador |
+| `JujuyNoticiasScraper` | `jujuynoticias` | WP REST API | `search=policial` (la categoría `policiales` del sitio está vacía). Fuente marginal: la búsqueda trae casi solo partes institucionales |
 | `PortalDelNorteScraper` | `portaldelnorte` | HTML paginado | Dominio `portaldelnortejujuy.com.ar` |
 | `JujuyAlDiaScraper` | `jujuyaldia` | WP REST API | Categoría policiales id 6; 100 posts por request |
 
@@ -313,8 +313,17 @@ las fuentes: `docs/validacion-fuentes-2026-04-19.md`.
 ### 5.3 ScraperRunner
 
 `ThreadPoolExecutor` con un worker por scraper (I/O-bound, sin asyncio), una sesión SQLAlchemy por
-scraper, `clean_text` sobre el contenido, y `ScrapeStats` (`guardadas`, `duplicadas`, `invalidas`)
-por medio. **Deduplicación por URL exacta**: varias notas del mismo hecho se conservan a propósito.
+scraper, `clean_text` sobre el contenido, y `ScrapeStats` (`guardadas`, `duplicadas`, `invalidas`,
+`error`) por medio. **Deduplicación por URL exacta**: varias notas del mismo hecho se conservan a
+propósito.
+
+Un scraper que falla no corta a los demás ni la ingesta, pero queda identificado: `ScrapeStats.error`
+lleva el tipo y el mensaje de la excepción. La etapa `scrape` de la ingesta convierte cada error en un
+aviso, y agrega uno por cada medio cuyo hueco sin notas nuevas supera su umbral: el doble del p90 de
+sus huecos de los últimos 90 días, con mínimo `ALERTA_FUENTE_DIAS` (4). El umbral es por medio porque
+los chicos tienen huecos normales largos (`portaldelnorte` hasta 22 días). El resumen los lista
+(`AVISO …`) y cierra con `TOTAL: ok con avisos (N)`; el código de salida no cambia
+(`femiscraper/vigilancia.py`, cambio `vigilar-fuentes`).
 
 ---
 
@@ -826,6 +835,7 @@ df -h /
 | 2026-09-07 → 2026-09-08 | Capa 2 caída ~36 h con `TOTAL: ok` | OpenCode Go empezó a exigir `x-opencode-session`; la falta de `tenacity` en la imagen ocultaba el error real; el stage no fallaba ante 100 % de errores | `docs/postmortem-capa2-opencode-go.md` |
 | 2026-09-08 | Postgres en bucle de reinicio | Disco al 100 % por rebuilds de la imagen `serve`; se liberaron 20 GB sin pérdida de datos | ídem, § 4 |
 | 2026-10-12 | Dos tools del MCP fallan sobre notas `no_aplica` | Imagen del MCP anterior a la migración `0007`. Resuelto el mismo día con rebuild del MCP y reinicio de `chatbot-api-1`, que no se reconecta solo (§ 12.3) | sin postmortem (resuelto) |
+| 2026-11-12 → 2026-11-22 | `quepasajujuy` (~10 notas/día) no guardó nada durante 10 días y la ingesta reportó `ok` | El sitio empezó a responder 403 a los User-Agent de navegador; `ScraperRunner` tragaba la excepción y la etapa `scrape` sumaba ceros. Resuelto con User-Agent propio y avisos por medio en el resumen. En la misma revisión: `pregon` no publica desde el 05/11 y `jujuynoticias` no tiene notas policiales nuevas desde el 01/10 | `openspec/changes/vigilar-fuentes` |
 
 Patrón común de los postmortems: **el camino automatizado tenía una condición que el manual no
 ejercitaba, y la falla se reportaba como éxito o como silencio.** Cada caso dejó un test de
