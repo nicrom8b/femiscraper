@@ -416,7 +416,7 @@ de rechazos erróneos sin sesgo (muestra aleatoria) de la cola priorizada.
 | `0011_drop_embedding_nota` | 2026-11-22 | Elimina `noticias.embedding` y su índice HNSW (el índice vive en `noticia_fragmentos`). Downgrade recrea la estructura vacía |
 | `0012_revision_capa2` | 2026-11-22 | Columna `tipo_caso_origen` (backfill: `manual` donde `llm_model IS NULL` y hay `tipo_caso`) y tabla `revisiones_capa2` |
 
-Producción está en `0011` (2026-11-22).
+Producción está en `0012` (2026-11-22).
 
 ---
 
@@ -960,7 +960,7 @@ Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) 
 
 | Change | Estado | Contenido |
 |---|---|---|
-| `revisar-capa2` | Fase 1 implementada, pendiente de despliegue | `tipo_caso_origen`, `revisiones_capa2`, CLI `revisar-capa2`; la API HTTP para el staff del chatbot queda para una fase 2 |
+| `revisar-capa2` | Fase 1 desplegada el 2026-11-22 (migración `0012`) | `tipo_caso_origen`, `revisiones_capa2`, CLI `revisar-capa2`; la API HTTP para el staff del chatbot queda para una fase 2 |
 | `eliminar-embedding-por-nota` | Desplegado el 2026-11-22; falta observar una corrida del cron | Migración `0011` |
 | `backfill-historico` | 35/36 tareas | Falta medir la precisión del binario sobre 2021–2024 (etiquetado manual) |
 | `add-caso-entity` | Propuesta con diseño y tareas (0/63) | Víctimas en plural, normalización de nombres, `caso_id`, `consultar_caso` por caso |

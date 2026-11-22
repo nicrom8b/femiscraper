@@ -32,7 +32,7 @@
 
 Orden inverso al de `eliminar-embedding-por-nota`: se agrega una columna, así que va primero la migración. El código viejo ignora la columna nueva y las notas que inserta toman el default `llm` del servidor; el código nuevo, en cambio, falla contra una base sin la columna.
 
-- [ ] 6.1 Backup (`scripts/backup_db.sh`)
-- [ ] 6.2 Migración `0012` con `PGOPTIONS="-c lock_timeout=5s"`, con el código actual corriendo; verificar 74 manuales y el resto `llm`; prueba de humo (el código viejo sigue andando)
-- [ ] 6.3 Desplegar el código, rebuild de `ingest-job` y `femiscraper-mcp` fuera de los horarios de cron, recrear el MCP con `--no-deps` y reiniciar `chatbot-api-1`; prueba de humo
-- [ ] 6.4 Avisar a la sesión `mordor`: número de migración, qué quedó en producción y conteo de pruebas
+- [x] 6.1 Backup: `backups/femiscraper_20261122_094923.dump` (54 MB; 65 MB el anterior, la diferencia son los vectores que eliminó la `0011`)
+- [x] 6.2 Migración `0012` aplicada a las 09:50 con el código anterior corriendo (archivo copiado al contenedor del MCP), con `lock_timeout=5s`, sin esperas. Verificado: 74 `manual` (exactamente las de `llm_model IS NULL` con `tipo_caso`, incluida la 1076), 20.795 `llm`, 0 revisiones, conteos por tipo sin cambios; `search` con el código anterior ok
+- [x] 6.3 `a2e922c` en el servidor, rebuild de `ingest-job` y `femiscraper-mcp`, MCP recreado con `--no-deps` y `chatbot-api-1` reiniciado. `revisar-capa2 indicadores` en producción: 246 dudas de 2.519 relevantes (9,8 %). `smoke.mjs` `ok: true` (4 fuentes); conexiones `idle`, sin transacciones abiertas
+- [x] 6.4 Aviso a la sesión `mordor`
