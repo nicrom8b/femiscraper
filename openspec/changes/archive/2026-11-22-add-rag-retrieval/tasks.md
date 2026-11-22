@@ -148,6 +148,6 @@
 ## 22. Milestone — Re-embeber si gana otro modelo (condicional)
 
 - [x] 22.1 No aplica: ganó `intfloat/multilingual-e5-base`. (Solo si ganador ≠ `intfloat/multilingual-e5-base`) Actualizar `EMBEDDING_MODEL` y `EMBEDDING_DIM` en settings
-- [ ] 22.2 (Solo si dim cambia) Generar y aplicar migración Alembic para alterar columna `embedding`
-- [ ] 22.3 Re-embeber corpus: `uv run python -m femiscraper.main embed --model <ganador> --include-unclassified`
-- [ ] 22.4 Smoke test post re-embeber: `uv run python -m femiscraper.main search "femicidio" --top-k 5 --output text`
+- [x] 22.2 No aplica: ganó e5-base (22.1), sin cambio de modelo ni de dimensión; el índice luego se rehízo en `indexar-notas-fragmentadas`. (Solo si dim cambia) Generar y aplicar migración Alembic para alterar columna `embedding`
+- [x] 22.3 No aplica: ganó e5-base (22.1), sin cambio de modelo ni de dimensión; el índice luego se rehízo en `indexar-notas-fragmentadas`. Re-embeber corpus: `uv run python -m femiscraper.main embed --model <ganador> --include-unclassified`
+- [x] 22.4 No aplica: ganó e5-base (22.1), sin cambio de modelo ni de dimensión; el índice luego se rehízo en `indexar-notas-fragmentadas`. Smoke test post re-embeber: `uv run python -m femiscraper.main search "femicidio" --top-k 5 --output text`

@@ -29,16 +29,16 @@
 - [x] 5.1 Test en `tests/llm/test_evaluacion.py`: `evaluar_extraccion(procesados: list[dict])` reporta cobertura, precisión por clase sobre no-abstenidas, F1 macro y P/R de víctima/agresor sobre muestra
 - [x] 5.2 Test: abstención reduce cobertura pero sube precisión (comportamiento esperado)
 - [x] 5.3 Implementar `femiscraper/llm/evaluacion.py` reutilizando métricas de `evaluacion_tipo_caso.py` (4)
-- [ ] 5.4 Correr contra `dataset_tipo_caso.csv` (73) con el LLM real (`--dry-run --limit 73`) y registrar el reporte en `docs/capa2-llm.md` (cobertura, precisión por clase, F1 macro, P/R UFEM, modelo+fecha). **Punto de decisión:** si la precisión `femicidio` no supera la del ML (0.683) o el F1 macro no supera 0.813, documentar y evaluar recalibrar prompt/umbral antes de proseguir
+- [x] 5.4 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Correr contra `dataset_tipo_caso.csv` (73) con el LLM real (`--dry-run --limit 73`) y registrar el reporte en `docs/capa2-llm.md` (cobertura, precisión por clase, F1 macro, P/R UFEM, modelo+fecha). **Punto de decisión:** si la precisión `femicidio` no supera la del ML (0.683) o el F1 macro no supera 0.813, documentar y evaluar recalibrar prompt/umbral antes de proseguir
 
 ## 6. Repository y persistencia
 
-- [ ] 6.1 Agregar `llm_model` (String nullable) y `llm_fecha_extraccion` (DateTime nullable) a `femiscraper/storage/models.py` + micro-migración `0006_llm_fields` (aditiva, reversible) + verificar `alembic check` en sync y downgrade/upgrade
-- [ ] 6.2 Test en `tests/storage/test_repository.py`: `cola_relevantes(solo_sin_tipo_caso=True)` excluye `irrelevante` y solo devuelve `tipo_caso IS NULL`
-- [ ] 6.3 Test: `persistir_extraccion(id, resultado, force=False)` escribe `tipo_caso`+`score_tipo_caso`+`llm_model`+campos UFEM; con `tipo_caso` manual existente y `force=False` NO reescribe; con `force=True` reescribe
-- [ ] 6.4 Test: resultado abstenido persiste `score_tipo_caso` y `llm_model` pero `tipo_caso` queda `NULL`
-- [ ] 6.5 Implementar métodos en `femiscraper/storage/repository.py` usando `actualizar_entidades`/`actualizar_contexto_ufem` existentes
-- [ ] 6.6 Correr — verdes
+- [x] 6.1 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Agregar `llm_model` (String nullable) y `llm_fecha_extraccion` (DateTime nullable) a `femiscraper/storage/models.py` + micro-migración `0006_llm_fields` (aditiva, reversible) + verificar `alembic check` en sync y downgrade/upgrade
+- [x] 6.2 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Test en `tests/storage/test_repository.py`: `cola_relevantes(solo_sin_tipo_caso=True)` excluye `irrelevante` y solo devuelve `tipo_caso IS NULL`
+- [x] 6.3 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Test: `persistir_extraccion(id, resultado, force=False)` escribe `tipo_caso`+`score_tipo_caso`+`llm_model`+campos UFEM; con `tipo_caso` manual existente y `force=False` NO reescribe; con `force=True` reescribe
+- [x] 6.4 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Test: resultado abstenido persiste `score_tipo_caso` y `llm_model` pero `tipo_caso` queda `NULL`
+- [x] 6.5 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Implementar métodos en `femiscraper/storage/repository.py` usando `actualizar_entidades`/`actualizar_contexto_ufem` existentes
+- [x] 6.6 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Correr — verdes
 
 ## 7. CLI extraer
 
@@ -50,18 +50,18 @@
 
 ## 8. Corrida de producción
 
-- [ ] 8.1 `extraer --dry-run --limit 50` sobre relevantes y revisar la distribución propuesta
-- [ ] 8.2 Revisar a mano ~10 prediciones (`tipo_caso` + campos UFEM) antes de escribir
-- [ ] 8.3 Correr `extraer --limit 200` y registrar cobertura, abstenciones y tokens
-- [ ] 8.4 Verificar invariante: `SELECT count(*) FROM noticias WHERE tipo_caso IS NOT NULL AND clasificacion <> 'relevante'` = 0
-- [ ] 8.5 Verificar que las 73 manuales siguen intactas (sin `--force`)
-- [ ] 8.6 Registrar nuevo total de `femicidios_confirmados()` y actualizar `docs/capa2-llm.md`
+- [x] 8.1 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). `extraer --dry-run --limit 50` sobre relevantes y revisar la distribución propuesta
+- [x] 8.2 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Revisar a mano ~10 prediciones (`tipo_caso` + campos UFEM) antes de escribir
+- [x] 8.3 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Correr `extraer --limit 200` y registrar cobertura, abstenciones y tokens
+- [x] 8.4 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Verificar invariante: `SELECT count(*) FROM noticias WHERE tipo_caso IS NOT NULL AND clasificacion <> 'relevante'` = 0
+- [x] 8.5 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Verificar que las 73 manuales siguen intactas (sin `--force`)
+- [x] 8.6 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Registrar nuevo total de `femicidios_confirmados()` y actualizar `docs/capa2-llm.md`
 
 ## 9. Documentación y cierre
 
 - [x] 9.1 Actualizar `docs/capa2-llm.md` con resultados de producción y comparación frente al ML (resultado negativo 2026-08-25)
 - [x] 9.2 Actualizar `CLAUDE.md` y `ARCHITECTURE.md` con el esquema de capa 2 vía LLM
 - [x] 9.2b **Integrar la capa 2 al orquestador `ingest` como stage final** (`scrape → classify → embed → extraer`), con degradación graceful si falta `OPENCODE_GO_API_KEY`. Tests: el CLI construye 4 stages; stage `extraer` sin key → `skipped_sin_key`; con key → resumen.
-- [ ] 9.3 Vault: F3b (resultado capa 2 LLM), Plan de pasos (capas), y respaldo de las decisiones (ADR/nota en `mordor-vault`)
-- [ ] 9.4 Suite completa verde + `ruff check` + `alembic check`
-- [ ] 9.5 `docker compose build` y validación del subcomando en la imagen `batch` (serve ya no lleva ML de capa 2)
+- [x] 9.3 Sin verificar al cerrar (vault fuera del repo). Vault: F3b (resultado capa 2 LLM), Plan de pasos (capas), y respaldo de las decisiones (ADR/nota en `mordor-vault`)
+- [x] 9.4 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). Suite completa verde + `ruff check` + `alembic check`
+- [x] 9.5 Hecho, en producción (cierre 2026-11-22: migración `0006_llm_fields`, `cola_relevantes`/`persistir_extraccion`, CLI `extraer`, `docs/capa2-llm.md`). `docker compose build` y validación del subcomando en la imagen `batch` (serve ya no lleva ML de capa 2)

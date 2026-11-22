@@ -43,6 +43,6 @@
 
 ## 7. Cierre
 
-- [ ] 7.1 Proponer en `siempre-vivas/chatbot` la actualización de la skill `fuentes-femiscraper` (ver `design.md`)
+- [x] 7.1 Pasa a seguimiento fuera de este change (repo `siempre-vivas/chatbot`, requiere aprobación). Proponer en `siempre-vivas/chatbot` la actualización de la skill `fuentes-femiscraper` (ver `design.md`)
 - [x] 7.2 Actualizar las tablas de tools de `README.md` y `ARCHITECTURE.md` (describen lo desplegado: se cambian después del deploy)
-- [ ] 7.3 Archivar el change y sincronizar el spec `mcp-server` a `openspec/specs/` (hoy solo existe en el archivo de `add-mcp-server`)
+- [x] 7.3 Archivar el change y sincronizar el spec `mcp-server` a `openspec/specs/` (hoy solo existe en el archivo de `add-mcp-server`)

@@ -70,7 +70,9 @@ El resumen SHALL incluir una línea final con la forma `"Fuentes chicas (< <n> d
 - **AND** no se crea ningún archivo CSV
 
 ### Requirement: Comando embed genera embeddings de noticias pendientes
-`python -m femiscraper.main embed` SHALL aceptar los flags `--model`, `--batch-size` (default 32), `--include-unclassified` y `--dry-run`. SHALL seleccionar un `Embedder` concreto según `--model` (o `settings.EMBEDDING_MODEL` si no se pasa el flag), construir una `EmbeddingPipeline` y ejecutarla. Al finalizar SHALL imprimir un resumen con los campos de `PipelineStats`.
+`python -m femiscraper.main embed` SHALL aceptar los flags `--model`, `--batch-size` (default 32), `--include-unclassified`, `--dry-run`, `--reindexar`, `--threads` y `--ruta-modelo`. SHALL seleccionar un `Embedder` concreto según `--model` (o `settings.EMBEDDING_MODEL` si no se pasa el flag), construir una `EmbeddingPipeline` y ejecutarla. Al finalizar SHALL imprimir un resumen con los campos de `PipelineStats`, incluida la cantidad de fragmentos.
+
+`--reindexar` SHALL regenerar los fragmentos de todas las notas del alcance, estén o no indexadas. `--threads N` SHALL limitar a `N` los hilos de CPU usados por el modelo local; sin el flag SHALL usarse `settings.EMBEDDING_THREADS` (default 2). `--ruta-modelo DIR` SHALL cargar los pesos del modelo local desde `DIR` sin cambiar el nombre de modelo que se registra en la base.
 
 Los modelos soportados SHALL incluir:
 - `intfloat/multilingual-e5-base` (LocalEmbedder, dim 768, prefijos passage/query)
@@ -117,6 +119,25 @@ Un `--model` o `settings.EMBEDDING_MODEL` que no esté en la lista SHALL produci
 - **AND** termina con código de salida no-cero
 - **AND** el SDK de Voyage no se invoca
 
+#### Scenario: --reindexar con --dry-run cuenta todas las notas del alcance
+- **WHEN** hay 2.490 notas `relevante` indexadas y 0 pendientes
+- **AND** se ejecuta `python -m femiscraper.main embed --reindexar --dry-run`
+- **THEN** el CLI imprime 2490 y no modifica la base
+
+#### Scenario: --reindexar regenera fragmentos
+- **WHEN** se ejecuta `python -m femiscraper.main embed --reindexar`
+- **THEN** la pipeline se ejecuta con `reindexar=True`
+- **AND** el resumen informa notas procesadas y fragmentos generados
+
+#### Scenario: --threads limita los hilos del modelo
+- **WHEN** se ejecuta `python -m femiscraper.main embed --threads 2`
+- **THEN** el modelo local corre con a lo sumo 2 hilos de CPU
+
+#### Scenario: --ruta-modelo no cambia el nombre registrado
+- **WHEN** se ejecuta `python -m femiscraper.main embed --ruta-modelo /tmp/multilingual-e5-base`
+- **THEN** los pesos se cargan desde `/tmp/multilingual-e5-base`
+- **AND** las notas procesadas quedan con `embedding_model == "intfloat/multilingual-e5-base"`
+
 ### Requirement: Subcomando ingest orquesta el pipeline completo
 
 La CLI SHALL agregar un subcomando `ingest` que ejecute el pipeline scrape → classify → embed vía `IngestPipeline`. SHALL aceptar los flags:
@@ -150,3 +171,101 @@ Cuando un subcomando que requiere embeddings (`embed`, `search`, `mcp-serve`) se
 #### Scenario: los subcomandos batch no requieren el extra
 - **WHEN** se ejecuta `femiscraper scrape --help` o `femiscraper classify --dry-run` en un entorno sin `sentence-transformers`
 - **THEN** el comando funciona normalmente sin mencionar dependencias ML
+
+### Requirement: Subcomando mcp-serve arranca el server FastMCP
+
+El sistema SHALL agregar un subcomando `mcp-serve` a la CLI `femiscraper` que arranque el app ASGI definido en `femiscraper.mcp_server.server:app` vía uvicorn. SHALL aceptar los flags:
+
+- `--host` (default: `settings.MCP_HOST`)
+- `--port` (default: `settings.MCP_PORT`, tipo int)
+- `--model` (default: `settings.EMBEDDING_MODEL`, valida contra `_EMBEDDER_FACTORIES`)
+
+SHALL configurar el embedder model en el entorno antes de importar la app si `--model` está presente, para que el lifespan lo lea. SHALL invocar `uvicorn.run(app, host=..., port=..., lifespan="on")` y bloquear hasta SIGINT/SIGTERM.
+
+#### Scenario: mcp-serve --help imprime las opciones esperadas
+- **WHEN** se ejecuta `femiscraper mcp-serve --help`
+- **THEN** la salida menciona `--host`, `--port` y `--model`
+
+#### Scenario: mcp-serve usa defaults de Settings si no se pasan flags
+- **WHEN** se ejecuta `femiscraper mcp-serve` (con uvicorn mockeado)
+- **THEN** `uvicorn.run` recibe `host=settings.MCP_HOST` y `port=settings.MCP_PORT`
+
+#### Scenario: --model inválido falla antes de arrancar el server
+- **WHEN** se ejecuta `femiscraper mcp-serve --model inexistente`
+- **THEN** el proceso imprime "Modelo desconocido" en stderr y sale con código no-cero sin invocar `uvicorn.run`
+
+### Requirement: Comando search busca noticias por similitud semántica
+`python -m femiscraper.main search <query>` SHALL aceptar los flags `--top-k` (int, default 5), `--fuente` (repetible, append), `--clasificacion` (repetible, append), `--fecha-desde` (YYYY-MM-DD), `--fecha-hasta` (YYYY-MM-DD), `--model` (override de embedder), `--output` (`json` | `text`, default `json`). SHALL construir un `Retriever` mediante `_build_retriever(model, top_k)`, llamar `retrieve(query, filtros)` y escribir el resultado a stdout.
+
+Un query vacío o sólo whitespace SHALL terminar con código de salida no-cero y mensaje a stderr. Un `--top-k <= 0` o `> 100` SHALL terminar con código no-cero. Un modelo desconocido SHALL terminar con código no-cero listando los modelos soportados.
+
+#### Scenario: output json válido
+- **WHEN** se ejecuta `search "femicidio"` con mocks
+- **THEN** stdout es JSON parseable con campos `query`, `embedder_model`, `duracion_ms`, `docs`
+- **AND** `docs[*]` tienen `rank`, `id`, `titulo`, `fuente`, `fecha`, `url`, `distancia`, `contenido`
+
+#### Scenario: output text imprime títulos y distancias
+- **WHEN** se ejecuta `search "femicidio" --output text`
+- **THEN** stdout contiene los títulos y distancias formateadas en texto legible
+
+#### Scenario: filtros se propagan al Retriever
+- **WHEN** se ejecuta `search "x" --fuente pregon --clasificacion femicidio --fecha-desde 2025-01-01`
+- **THEN** el `RAGFilters` construido tiene `fuente=["pregon"]`, `clasificacion=["femicidio"]`, `fecha_desde=date(2025, 1, 1)`
+
+#### Scenario: query vacío sale código no-cero
+- **WHEN** se ejecuta `search ""`
+- **THEN** proceso termina con código != 0
+
+#### Scenario: top-k inválido sale código no-cero
+- **WHEN** se ejecuta `search "x" --top-k 0`
+- **THEN** proceso termina con código != 0
+
+### Requirement: El subcomando train mantiene la capa 1
+
+El subcomando `train` SHALL conservar su comportamiento actual (clasificador binario, `models/classifier.joblib`). La capa 2 ya no se entrena con el trainer de capa 1 (resultado negativo 2026-08-25); la extracción corre vía LLM con el subcomando `extraer`.
+
+#### Scenario: train sin cambios
+- **WHEN** se invoca `train` como antes
+- **THEN** el comportamiento es idéntico al actual (binario)
+
+### Requirement: Subcomando extraer procesa noticias con LLM
+
+La CLI SHALL agregar un subcomando `extraer` que extraiga `tipo_caso` y campos UFEM con el LLM sobre noticias `relevante`. SHALL aceptar los flags:
+- `--model` (default: `settings.LLM_MODEL`) — modelo LLM
+- `--umbral` (default: `UMBRAL_CONFIANZA_TIPO_CASO`) — umbral de confianza para abstención
+- `--batch-size` — tamaño de lote (concurrencia)
+- `--limit` — número máximo de noticias a procesar
+- `--dry-run` — cuenta e informa qué se procesaría sin escribir
+- `--force` — permite sobrescribir noticias ya sub-clasificadas (incluidas las manuales)
+- `--con-solo-ufem` (pendiente de definición) — no
+
+#### Scenario: extraer --help lista los flags
+- **WHEN** se ejecuta `femiscraper extraer --help`
+- **THEN** la salida menciona `--model`, `--umbral`, `--limit`, `--dry-run` y `--force`
+
+#### Scenario: resumen con abstenciones y UFEM
+- **WHEN** termina una corrida
+- **THEN** stdout muestra total procesado, count por `tipo_caso` asignado, count de abstenciones (`requiere_revision`) y count de noticias con campos UFEM extraídos
+
+#### Scenario: dry-run no escribe
+- **WHEN** se ejecuta con `--dry-run`
+- **THEN** no se modifica ninguna fila y se informa la distribución esperada
+
+#### Scenario: fuerza de sobrescritura
+- **WHEN** se ejecuta con `--force`
+- **THEN** se reescriben noticias ya sub-clasificadas (manuales incluidas); sin el flag NO
+
+### Requirement: El subcomando ingest orquesta la capa 2
+
+El subcomando `ingest` SHALL incluir la extracción de la capa 2 (`extraer`) como
+último stage del pipeline, sobre las noticias relevantes sin `tipo_caso`. SHALL
+degradar graceful: si no hay `OPENCODE_GO_API_KEY` configurada, el stage reporta
+`skipped_sin_key` y la ingesta continúa (el RAG no depende de `tipo_caso`).
+
+#### Scenario: ingest con key presente
+- **WHEN** se corre `ingest` con `OPENCODE_GO_API_KEY` configurada y hay relevantes sin `tipo_caso` nuevas
+- **THEN** el resumen incluye el stage `extraer` con `total`, `abstenciones`, `errores_llm` y `con_ufem`
+
+#### Scenario: ingest sin key degrada sin fallar
+- **WHEN** se corre `ingest` sin `OPENCODE_GO_API_KEY`
+- **THEN** el stage `extraer` reporta `skipped_sin_key` y la ingesta termina `ok`

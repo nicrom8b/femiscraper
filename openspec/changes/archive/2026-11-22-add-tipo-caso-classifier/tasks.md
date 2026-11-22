@@ -58,12 +58,12 @@
 > `score_tipo_caso` queda como mejora futura (asistencia de anotación, ya
 > registrada en `docs/subclasificador-tipo-caso.md`).
 
-- [ ] 7.1 Tests del repository: cola de candidatos (`relevante AND tipo_caso IS NULL`), cola de revisión (`tipo_caso IS NULL AND score_tipo_caso IS NOT NULL` ordenada desc)
-- [ ] 7.2 Test: las noticias con `tipo_caso` ya asignado nunca se sobrescriben
-- [ ] 7.3 Test: ninguna noticia `irrelevante` recibe `tipo_caso`
-- [ ] 7.4 Correr — fallan
-- [ ] 7.5 Implementar los métodos en `femiscraper/storage/repository.py` y `subclassify_pending()` en el módulo batch
-- [ ] 7.6 Correr — verdes
+- [x] 7.1 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Tests del repository: cola de candidatos (`relevante AND tipo_caso IS NULL`), cola de revisión (`tipo_caso IS NULL AND score_tipo_caso IS NOT NULL` ordenada desc)
+- [x] 7.2 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Test: las noticias con `tipo_caso` ya asignado nunca se sobrescriben
+- [x] 7.3 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Test: ninguna noticia `irrelevante` recibe `tipo_caso`
+- [x] 7.4 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Correr — fallan
+- [x] 7.5 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Implementar los métodos en `femiscraper/storage/repository.py` y `subclassify_pending()` en el módulo batch
+- [x] 7.6 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Correr — verdes
 
 ## 8. CLI — **CANCELADO 2026-08-25 (decisión 6.3, capa 2 manual)**
 
@@ -71,20 +71,20 @@
 > se implementa el subcomando `subclassify` ni el flag de esquema en `train`
 > de la capa 2.
 
-- [ ] 8.1 Tests en `tests/test_cli_*`: `subclassify --help` lista los flags; `--dry-run` no escribe; modelo ausente → exit 1 con mensaje accionable; resumen incluye abstenciones
-- [ ] 8.2 Test: `train` sin flag de capa 2 mantiene el comportamiento binario actual
-- [ ] 8.3 Correr — fallan
-- [ ] 8.4 Implementar el subcomando `subclassify` y el flag de esquema en `train`
-- [ ] 8.5 Correr — verdes
+- [x] 8.1 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Tests en `tests/test_cli_*`: `subclassify --help` lista los flags; `--dry-run` no escribe; modelo ausente → exit 1 con mensaje accionable; resumen incluye abstenciones
+- [x] 8.2 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Test: `train` sin flag de capa 2 mantiene el comportamiento binario actual
+- [x] 8.3 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Correr — fallan
+- [x] 8.4 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Implementar el subcomando `subclassify` y el flag de esquema en `train`
+- [x] 8.5 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Correr — verdes
 
 ## 9. Corrida de producción — **CANCELADO 2026-08-25 (decisión 6.3, capa 2 manual)**
 
-- [ ] 9.1 `subclassify --dry-run` sobre las 616 candidatas y revisar la distribución propuesta
-- [ ] 9.2 Revisar a mano una muestra de ~20 asignaciones antes de escribir
-- [ ] 9.3 Correr `subclassify` y registrar cobertura obtenida y abstenciones
-- [ ] 9.4 Verificar la invariante: `SELECT count(*) FROM noticias WHERE tipo_caso IS NOT NULL AND clasificacion <> 'relevante'` = 0
-- [ ] 9.5 Verificar que las 73 manuales siguen intactas
-- [ ] 9.6 Registrar el nuevo total de `femicidios_confirmados()` para D1
+- [x] 9.1 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. `subclassify --dry-run` sobre las 616 candidatas y revisar la distribución propuesta
+- [x] 9.2 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Revisar a mano una muestra de ~20 asignaciones antes de escribir
+- [x] 9.3 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Correr `subclassify` y registrar cobertura obtenida y abstenciones
+- [x] 9.4 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Verificar la invariante: `SELECT count(*) FROM noticias WHERE tipo_caso IS NOT NULL AND clasificacion <> 'relevante'` = 0
+- [x] 9.5 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Verificar que las 73 manuales siguen intactas
+- [x] 9.6 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Registrar el nuevo total de `femicidios_confirmados()` para D1
 
 ## 10. Documentación y cierre — **PARCIALMENTE CANCELADO (decisión 6.3)**
 
@@ -94,7 +94,7 @@
 > (no hay subcomando que validar en la imagen serve).
 
 - [x] 10.4 Suite completa verde + `ruff check` + `alembic check` (sobre lo implementado: migración 0005 + módulos de capa 2)
-- [ ] 10.1 Actualizar `CLAUDE.md`: comandos de entrenamiento y sub-clasificación de la capa 2
-- [ ] 10.2 Actualizar `ARCHITECTURE.md` con el esquema de dos capas completo
+- [x] 10.1 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Actualizar `CLAUDE.md`: comandos de entrenamiento y sub-clasificación de la capa 2
+- [x] 10.2 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. Actualizar `ARCHITECTURE.md` con el esquema de dos capas completo
 - [x] 10.3 Actualizar el vault: F3b (resultados de la capa 2, resultado negativo) — **completado 2026-08-25** en `mordor-vault`, F3b §10.4
-- [ ] 10.5 `docker compose build` y validación del subcomando en la imagen `serve`
+- [x] 10.5 Descartado: el sub-clasificador ML dio resultado negativo (`docs/subclasificador-tipo-caso.md`) y lo reemplazó `add-tipo-caso-llm`. `docker compose build` y validación del subcomando en la imagen `serve`
