@@ -3,9 +3,7 @@
 ## Purpose
 
 Define el contrato de build y despliegue de las imágenes Docker de femiscraper: separación entre una imagen `batch` (subcomandos de scraping/dataset sin dependencias ML) y una imagen `serve` (subcomandos que requieren embeddings, incluido el servidor MCP).
-
 ## Requirements
-
 ### Requirement: Imagen batch sin dependencias ML
 
 El sistema SHALL proveer un target de build `batch` en el `Dockerfile` que instale las dependencias core sin el extra `ml`. La imagen resultante SHALL poder ejecutar los subcomandos `scrape`, `classify`, `sample` y `stats`, y SHALL NOT contener el paquete `sentence_transformers`.
@@ -73,3 +71,22 @@ El crontab versionado en `scripts/crontab` SHALL disparar `docker compose run --
 #### Scenario: corridas solapadas no duplican trabajo
 - **WHEN** una corrida programada se dispara mientras otra ingesta sigue corriendo
 - **THEN** la nueva corrida hace skip por advisory lock y termina con exit 0
+
+### Requirement: MCP publicado por Caddy
+The `femiscraper-mcp` service SHALL join the external network `caddy_edge` and declare the labels that make `caddy-docker-proxy` publish it at `mcp.siempre-vivas.com`, proxying to port 8001 with immediate flush (`flush_interval -1`) and setting the header `X-Siempre-Vivas-Origen: publico`. The host port SHALL stay bound to `127.0.0.1:8001`.
+
+#### Scenario: Acceso público
+- **WHEN** a client calls `https://mcp.siempre-vivas.com/mcp`
+- **THEN** Caddy serves it with TLS and the request reaches the MCP with origin `publico`
+
+#### Scenario: Puerto del host
+- **WHEN** someone connects to the server's public IP on port 8001
+- **THEN** the connection is refused
+
+### Requirement: Purgado programado de consultas
+The scheduler crontab SHALL run `femiscraper mcp-purgar-consultas` once per day.
+
+#### Scenario: Crontab
+- **WHEN** the scheduler starts
+- **THEN** its crontab includes a daily entry for the purge command
+
