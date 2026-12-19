@@ -18,7 +18,7 @@ from femiscraper.ingest import IngestPipeline, advisory_lock, format_resumen
 from femiscraper.scrapers.elsubmarino import ElSubmarinoScraper
 from femiscraper.scrapers.eltribuno import ElTribunoScraper
 from femiscraper.scrapers.jujuyaldia import JujuyAlDiaScraper
-from femiscraper.scrapers.jujuyalmomento import JujuyAlMomentoScraper
+from femiscraper.scrapers.jujuyalmomento import JujuyAlMomentoScraper, parsear_rango_ids
 from femiscraper.scrapers.jujuynoticias import JujuyNoticiasScraper
 from femiscraper.scrapers.portaldelnorte import PortalDelNorteScraper
 from femiscraper.scrapers.pregon import PregonScraper
@@ -95,7 +95,13 @@ _SCRAPER_FACTORIES = {
 }
 
 
-def _build_scrapers(fuentes: list[str], fecha_desde: date | None = None, fecha_hasta: date | None = None):
+def _build_scrapers(
+    fuentes: list[str],
+    fecha_desde: date | None = None,
+    fecha_hasta: date | None = None,
+    extra: dict[str, dict] | None = None,
+):
+    """`extra`: kwargs adicionales por fuente (modos de recuperación)."""
     kwargs = dict(
         fecha_limite=settings.FECHA_LIMITE,
         delay_articulo=settings.DELAY_ARTICULO,
@@ -103,7 +109,31 @@ def _build_scrapers(fuentes: list[str], fecha_desde: date | None = None, fecha_h
         fecha_desde=fecha_desde,
         fecha_hasta=fecha_hasta,
     )
-    return [_SCRAPER_FACTORIES[f](**kwargs) for f in fuentes]
+    extra = extra or {}
+    return [_SCRAPER_FACTORIES[f](**kwargs, **extra.get(f, {})) for f in fuentes]
+
+
+def _modos_de_recuperacion(args: argparse.Namespace) -> dict[str, dict]:
+    """Valida `--ids`/`--sitemap` y los traduce a kwargs del scraper."""
+    def error(msg: str) -> None:
+        print(f"ERROR: {msg}", file=sys.stderr)
+        sys.exit(1)
+
+    extra: dict[str, dict] = {}
+    if args.ids is not None:
+        if args.fuente != "jujuyalmomento":
+            error("--ids solo vale con --fuente jujuyalmomento")
+        try:
+            extra["jujuyalmomento"] = {"ids": parsear_rango_ids(args.ids)}
+        except ValueError as e:
+            error(str(e))
+    if args.sitemap:
+        if args.fuente != "pregon":
+            error("--sitemap solo vale con --fuente pregon")
+        if args.desde is None:
+            error("--sitemap requiere --desde")
+        extra["pregon"] = {"sitemap": True}
+    return extra
 
 
 def cmd_scrape(args: argparse.Namespace) -> None:
@@ -119,7 +149,8 @@ def cmd_scrape(args: argparse.Namespace) -> None:
     else:
         fuentes = list(_SCRAPER_FACTORIES)
 
-    scrapers = _build_scrapers(fuentes, fecha_desde=args.desde, fecha_hasta=args.hasta)
+    extra = _modos_de_recuperacion(args)
+    scrapers = _build_scrapers(fuentes, fecha_desde=args.desde, fecha_hasta=args.hasta, extra=extra)
 
     runner = ScraperRunner(scrapers, SessionLocal)
     stats_list = runner.run()
@@ -666,6 +697,8 @@ def main() -> None:
     group.add_argument("--all", action="store_true", help="Ejecutar todos los scrapers")
     p_scrape.add_argument("--desde", type=date.fromisoformat, default=None, help="Fecha mínima YYYY-MM-DD (backfill histórico; overridea FECHA_LIMITE en esta corrida)")
     p_scrape.add_argument("--hasta", type=date.fromisoformat, default=None, help="Fecha máxima YYYY-MM-DD (limita la ventana por arriba)")
+    p_scrape.add_argument("--ids", default=None, metavar="DESDE-HASTA", help="Recuperación: recorrer ids de nota correlativos (solo jujuyalmomento), p. ej. 210262-211274")
+    p_scrape.add_argument("--sitemap", action="store_true", help="Recuperación: descubrir notas por el sitemap (solo pregon; requiere --desde)")
     p_scrape.set_defaults(func=cmd_scrape)
 
     p_sample = sub.add_parser("sample", help="Exportar muestra para etiquetado")

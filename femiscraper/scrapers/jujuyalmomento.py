@@ -1,7 +1,10 @@
 import json
+import logging
+import re
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Iterator
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
@@ -10,14 +13,35 @@ from femiscraper.scrapers.base import BaseScraper, RawArticle
 if TYPE_CHECKING:
     from femiscraper.storage.repository import NoticiaRepository
 
-BASE_URL = "https://www.jujuyalmomento.com/contenidos/policiales.html"
+logger = logging.getLogger(__name__)
+
+SITIO = "https://www.jujuyalmomento.com"
+BASE_URL = f"{SITIO}/contenidos/policiales.html"
+SECCION_POLICIALES = "policiales"  # `articleSection` del JSON-LD, sin distinguir mayúsculas
+
+_RE_RANGO = re.compile(r"^(\d+)-(\d+)$")
+_REDIRECCIONES = (301, 302, 303, 307, 308)
+
+
+def parsear_rango_ids(texto: str) -> range:
+    """`"DESDE-HASTA"` (ambos incluidos) → `range`. ValueError si es inválido."""
+    m = _RE_RANGO.match(texto.strip())
+    if not m:
+        raise ValueError(f"Rango de ids inválido: {texto!r} (formato DESDE-HASTA)")
+    desde, hasta = int(m.group(1)), int(m.group(2))
+    if desde > hasta:
+        raise ValueError(f"Rango de ids inválido: {texto!r} (DESDE > HASTA)")
+    return range(desde, hasta + 1)
 
 
 class JujuyAlMomentoScraper(BaseScraper):
 
-    def __init__(self, **kwargs):
+    def __init__(self, ids: range | None = None, **kwargs):
         super().__init__(**kwargs)
         self._session.verify = False  # jujuyalmomento.com usa cert auto-firmado
+        # Modo recuperación: recorrer ids correlativos (`-nNNNNNN`) en vez del
+        # listado, que solo expone las últimas notas.
+        self.ids = ids
 
     @property
     def fuente(self) -> str:
@@ -82,7 +106,52 @@ class JujuyAlMomentoScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _url_canonica(self, id_: int) -> str | None:
+        """Resuelve `-n<ID>` a la URL canónica con un HEAD, sin bajar la nota.
+
+        El sitio responde 301 a `/<tag>/<slug>-n<ID>`; un id inexistente
+        redirige a la home (o da 404): None.
+        """
+        resp = self._pedido(
+            "HEAD", f"{SITIO}/-n{id_}", estados_validos=(404, 410), allow_redirects=False
+        )
+        if resp.status_code not in _REDIRECCIONES:
+            return None
+        url = urljoin(f"{SITIO}/", resp.headers.get("Location", ""))
+        return url if url.endswith(f"-n{id_}") else None
+
+    def _seccion(self, html: str) -> str:
+        news = self._parsear_json_ld(html) or {}
+        seccion = news.get("articleSection", "")
+        return seccion.strip().casefold() if isinstance(seccion, str) else ""
+
+    def _scrape_ids(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
+        assert self.ids is not None
+        for n, id_ in enumerate(self.ids, start=1):
+            if n % 100 == 0:
+                logger.info("jujuyalmomento: id %d (%d/%d)", id_, n, len(self.ids))
+            url = self._url_canonica(id_)
+            if url is None:
+                continue
+            if repo is not None and repo.existe(url):
+                continue
+            html = self._get(url)
+            if self._seccion(html) != SECCION_POLICIALES:
+                continue
+            articulo = self._parsear_articulo(url, html)
+            if articulo is None:
+                continue
+            if articulo.fecha < self.piso:
+                continue
+            if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
+                continue
+            yield articulo
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        if self.ids is not None:
+            yield from self._scrape_ids(repo)
+            return
+
         pagina = 1
         last_links: list[str] = []
         while True:

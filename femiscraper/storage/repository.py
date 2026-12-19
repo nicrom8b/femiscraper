@@ -43,6 +43,16 @@ class NoticiaRepository:
             select(Noticia.id).where(Noticia.url == url)
         ).scalar_one_or_none() is not None
 
+    def existe_prefijo(self, prefijo: str) -> bool:
+        """¿Hay alguna noticia cuya URL empiece por `prefijo`?
+
+        Para medios cuya URL varía en el slug pero no en el id (Pregón: el
+        listado trae a veces el slug truncado y el sitemap el completo).
+        """
+        return self._session.execute(
+            select(Noticia.id).where(Noticia.url.startswith(prefijo, autoescape=True)).limit(1)
+        ).first() is not None
+
     def commit(self) -> None:
         """Persiste lo acumulado. Usado por el runner para no perder corridas largas."""
         self._session.commit()

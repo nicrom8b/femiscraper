@@ -135,7 +135,7 @@ Requisitos y advertencias del despliegue:
 
 | Subcomando | Flags principales | Qué hace |
 |---|---|---|
-| `scrape` | `--fuente ID` o `--all`, `--desde YYYY-MM-DD`, `--hasta YYYY-MM-DD` | Scrapea un medio o los 10; la ventana opcional overridea `FECHA_LIMITE` solo en esa corrida |
+| `scrape` | `--fuente ID` o `--all`, `--desde YYYY-MM-DD`, `--hasta YYYY-MM-DD`, `--ids DESDE-HASTA` (solo `jujuyalmomento`), `--sitemap` (solo `pregon`, con `--desde`) | Scrapea un medio o los 10; la ventana opcional overridea `FECHA_LIMITE` solo en esa corrida. `--ids` y `--sitemap` recuperan huecos de medios que solo exponen sus últimas páginas |
 | `stats` | — | Cantidad y rango de fechas por medio |
 | `sample` | `--n 48`, `--seed 42`, `--output dataset_labels.csv`, `--fuente` | Exporta una muestra para etiquetar |
 | `train` | `--csv`, `--label-col etiqueta`, `--output models/classifier.joblib` | Entrena la capa 1 y muestra métricas de CV |
@@ -155,6 +155,12 @@ uv run python -m femiscraper.main stats
 # Backfill histórico (no toca FECHA_LIMITE ni la ingesta diaria)
 uv run python -m femiscraper.main scrape --fuente todojujuy --desde 2021-01-01
 uv run python -m femiscraper.main scrape --fuente somosjujuy --desde 2021-01-01 --hasta 2024-12-31
+
+# Recuperar un hueco de ingesta en medios sin archivo navegable:
+# Jujuy al Momento por ids correlativos (-nNNNNNN), filtrando por sección Policiales
+uv run python -m femiscraper.main scrape --fuente jujuyalmomento --ids 210262-211274 --desde 2026-11-22 --hasta 2026-12-16
+# Pregón por su sitemap (notas propias, sección Policial; dedup por id de nota)
+uv run python -m femiscraper.main scrape --fuente pregon --sitemap --desde 2026-11-06 --hasta 2026-12-09
 
 # Capa 1: entrenar con la columna binaria y clasificar
 uv run python -m femiscraper.main train --csv dataset_labels_binario.csv \
