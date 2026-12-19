@@ -105,4 +105,4 @@ def test_defaults_dejan_pasar_una_pregunta_completa():
     """La respuesta más larga del chatbot en producción usó 28 llamadas al MCP."""
     lim = acceso.Limitador(settings.MCP_LIMITE_POR_MINUTO, settings.MCP_LIMITE_POR_HORA)
     assert all(lim.registrar("c1", ahora=float(i)) is None for i in range(28))
-    assert (settings.MCP_LIMITE_POR_MINUTO, settings.MCP_LIMITE_POR_HORA) == (30, 300)
+    assert (settings.MCP_LIMITE_POR_MINUTO, settings.MCP_LIMITE_POR_HORA) == (60, 300)

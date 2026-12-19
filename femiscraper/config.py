@@ -32,9 +32,9 @@ class Settings(BaseSettings):
         "127.0.0.1:8001",
     ]
     # Una respuesta del chatbot usa 4 llamadas (mediana), 11 (p90) y hasta 28:
-    # el límite por minuto deja pasar una pregunta completa. Lo costoso (e5)
+    # el límite por minuto deja pasar dos preguntas largas seguidas. Lo costoso (e5)
     # lo acota MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS.
-    MCP_LIMITE_POR_MINUTO: int = 30
+    MCP_LIMITE_POR_MINUTO: int = 60
     MCP_LIMITE_POR_HORA: int = 300
     # buscar_noticias calcula embeddings en CPU: tope de búsquedas públicas a la vez.
     MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS: int = 2
