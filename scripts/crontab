@@ -10,3 +10,6 @@
 # (ver design.md de openspec/changes/add-ingest-scheduler §2).
 0 6  * * * cd /home/nicro/code/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
 0 13 * * * cd /home/nicro/code/femiscraper && docker compose run --rm ingest-job >> /proc/1/fd/1 2>&1
+# Registro de consultas al MCP (change mcp-publico): borra lo que pasó
+# MCP_RETENCION_DIAS (180). Liviano: un DELETE por índice de fecha.
+30 4 * * * cd /home/nicro/code/femiscraper && docker compose run --rm ingest-job --no-sync python -m femiscraper.main mcp-purgar-consultas >> /proc/1/fd/1 2>&1
