@@ -23,7 +23,7 @@
 
 ## 4. Recuperación en producción (con OK)
 
-- [ ] 4.1 Despliegue
+- [x] 4.1 Despliegue (2026-12-19 09:58 UTC-3, `6115f8a`)
 - [x] 4.2 `pregon`: no hace falta correrlo en producción (ver 3.5)
-- [ ] 4.3 `scrape --fuente jujuyalmomento --ids 210262-211274 --desde 2026-11-22 --hasta 2026-12-16`
-- [ ] 4.4 Conteo por medio y fecha para el informe
+- [x] 4.3 `scrape --fuente jujuyalmomento --ids 210262-211274 --desde 2026-11-22 --hasta 2026-12-16`: 09:59 → 11:27 UTC-3, 1.013 ids, **182 guardadas**, 0 duplicadas, 0 inválidas, sin errores
+- [x] 4.4 Conteo por fecha (`jujuyalmomento`; `pregon` 0): 22/11 3 (tarde, posteriores a la última ingesta) · 23/11 8 · 24/11 12 · 25/11 12 · 26/11 10 · 27/11 9 · 28/11 0 · 29/11 4 · 30/11 10 · 01/12 10 · 02/12 11 · 03/12 7 · 04/12 11 · 05/12 0 · 06/12 9 · 07/12 12 · 08/12 6 · 09/12 10 · 10/12 12 · 11/12 2 · 12/12 0 · 13/12 0 · 14/12 12 · 15/12 11 · 16/12 1 (id anterior al de la primera nota del 16/12 que ya estaba). Las 182 quedan `sin_clasificar` para la ingesta programada
