@@ -24,7 +24,7 @@
 - [x] 3.1 Suite completa (`pytest`) y lint del repo
 - [x] 3.2 Prueba local: MCP real con uvicorn y headers simulados, con el cliente del SDK `mcp` (límite en la 11, host ajeno 421, filas en `mcp_consultas`). `claude mcp add` queda para la verificación pública (4.5)
 - [x] 3.3 ARCHITECTURE.md (§ 9.1 y limitación 9), README (variables, subdominio), `.env.example`
-- [ ] 3.4 Commits en español sin atribución en `feat/mcp-publico`
+- [x] 3.4 Commits en español sin atribución en `feat/mcp-publico`
 
 ## 4. Despliegue (con OK explícito)
 
