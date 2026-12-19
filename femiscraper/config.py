@@ -23,6 +23,25 @@ class Settings(BaseSettings):
     MCP_HOST: str = "0.0.0.0"
     MCP_PORT: int = 8001
     MCP_PATH: str = "/mcp"
+    # Acceso público (mcp.siempre-vivas.com, change `mcp-publico`). Caddy marca
+    # el tráfico público; el chatbot entra por la red interna sin límite.
+    MCP_HOSTS_PERMITIDOS: list[str] = [
+        "mcp.siempre-vivas.com",
+        "femiscraper-mcp:8001",
+        "localhost:8001",
+        "127.0.0.1:8001",
+    ]
+    # Una respuesta del chatbot usa 4 llamadas (mediana), 11 (p90) y hasta 28:
+    # el límite por minuto deja pasar dos preguntas largas seguidas. Lo costoso (e5)
+    # lo acota MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS.
+    MCP_LIMITE_POR_MINUTO: int = 60
+    MCP_LIMITE_POR_HORA: int = 600
+    # buscar_noticias calcula embeddings en CPU: tope de búsquedas públicas a la vez.
+    MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS: int = 2
+    MCP_RETENCION_DIAS: int = 180
+    # Secreto para seudonimizar la IP (HMAC con sal diaria). Sin él, el servidor
+    # rechaza las llamadas públicas en vez de guardar un hash débil.
+    MCP_SAL_IP: SecretStr | None = None
     VOYAGE_API_KEY: SecretStr | None = None
     OPENAI_API_KEY: SecretStr | None = None
 

@@ -611,8 +611,29 @@ corrigieron después). Detalle en `docs/eval_retrieval.md` § 10.
   `200 {"status":"ok"}`.
 - Bind por defecto `0.0.0.0:8001` (`MCP_HOST`, `MCP_PORT`). Puerto 8001 porque en el host conviven
   servicios del chatbot en 8000.
-- **Sin autenticación ni rate limiting.** La protección es de red: en el host el puerto se publica
-  solo en `127.0.0.1`, y el chatbot llega por la red Docker `siempre_vivas_net`.
+- **Acceso público sin registro, con límite y registro de consultas** (change `mcp-publico`).
+  Se publica en `https://mcp.siempre-vivas.com/mcp` por Caddy (red `caddy_edge`), que agrega
+  `X-Siempre-Vivas-Origen: publico`. En el host el puerto sigue en `127.0.0.1`, y el chatbot llega
+  sin ese header por la red Docker `siempre_vivas_net` (origen `interno`, sin límite).
+- **`mcp_server/acceso.py`:** el decorador `consulta_registrada` envuelve las 5 tools y recibe el
+  `Context` de FastMCP, que queda fuera del schema. Para lo público aplica tres cosas:
+  - un límite por cliente: `MCP_LIMITE_POR_MINUTO` = 60 y `MCP_LIMITE_POR_HORA` = 600 llamadas a
+    tools, en ventanas deslizantes en memoria (`tools/list` no cuenta);
+  - como máximo `MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS` = 2 `buscar_noticias` a la vez (e5 en CPU);
+    la siguiente espera 30 s y después falla con "servicio ocupado";
+  - una fila en `mcp_consultas` por cada llamada, interna o pública: tool, argumentos recortados
+    a 300 caracteres, resultados, duración, error, cliente (`clientInfo`) y sesión.
+- **Identidad sin IP:** el cliente se identifica con HMAC-SHA256 de la IP (`X-Forwarded-For`) usando
+  `MCP_SAL_IP` y la fecha, recortado a 16 caracteres. Es estable en el día y no reversible sin el
+  secreto. Sin `MCP_SAL_IP`, las llamadas públicas se rechazan. Si falla el registro, la tool
+  responde igual.
+- **Retención:** `mcp-purgar-consultas` corre todos los días desde el crontab y borra lo que tenga
+  más de `MCP_RETENCION_DIAS` = 180 días. El resumen se ve con `mcp-consultas --dias N`.
+- **Hosts permitidos** (protección DNS rebinding del SDK): `MCP_HOSTS_PERMITIDOS`
+  (`mcp.siempre-vivas.com`, `femiscraper-mcp:8001`, `localhost:8001`, `127.0.0.1:8001`); otro
+  `Host` recibe 421.
+- **Instrucciones de uso cuidado** en `initialize`: citar medio y fecha, nombrar a las víctimas como
+  personas, advertir el subregistro y no presentar como jujeños los hechos `fuera_de_jujuy`.
 - Errores: `ValueError` → `ToolError` con el mensaje; cualquier otra excepción → `ToolError("error
   interno del servidor")` y log.
 - Path canónico sin barra final: `/mcp` (con `/mcp/` responde 307 según
@@ -649,6 +670,7 @@ Otras observaciones del código:
 
 | Cliente | Configuración |
 |---|---|
+| Público (periodistas, investigadoras) | `https://mcp.siempre-vivas.com/mcp`; instrucciones por cliente en la landing (`/para-investigar`) |
 | Chatbot Siempre Vivas (`chatbot-api-1`, producción) | `FEMISCRAPER_MCP_URL=http://femiscraper-mcp:8001/mcp` por la red `siempre_vivas_net` (verificado con `docker inspect`). Detalle: `docs/mcp-chatbot-sv-conexion.md` |
 | Claude Code | `.mcp.json` → `http://localhost:8001/mcp` |
 | OpenCode | `opencode.json` → `http://localhost:8001/mcp`. Transcript: `docs/demo-transcript-opencode.md` |
@@ -962,7 +984,9 @@ Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) 
 7. **Cobertura temporal despareja entre medios** y subregistro mediático (consultas sin respuesta
    sobre mujeres indígenas y migrantes, `docs/eval_retrieval.md` § 8).
 8. **Set de entrenamiento de la capa 1 fuera del repositorio** (§ 7.2).
-9. **MCP sin autenticación**; depende de que el puerto no se exponga.
+9. **MCP público sin autenticación:** solo se protege con el límite por IP seudonimizada, que se
+   puede eludir cambiando de IP, y el límite vive en memoria, así que se reinicia con el
+   contenedor. El chatbot queda exento porque no pasa por Caddy (§ 9.1).
 10. **Dependencia de un proveedor LLM externo** que ya cambió su contrato una vez sin aviso.
 11. **Imagen `serve` de más de 5 GB** por PyTorch con CUDA.
 

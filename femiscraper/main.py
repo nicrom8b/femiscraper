@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -382,6 +382,38 @@ def cmd_mcp_serve(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_mcp_consultas(args: argparse.Namespace) -> None:
+    """Resumen de las llamadas al MCP por día, origen y tool."""
+    from femiscraper.storage.repository import ConsultaMcpRepository
+
+    desde = datetime.now(timezone.utc) - timedelta(days=args.dias)
+    with SessionLocal() as session:
+        filas = ConsultaMcpRepository(session).resumen(desde)
+
+    if not filas:
+        print(f"Sin consultas al MCP en los últimos {args.dias} días.")
+        return
+
+    print(f"\n{'Día':<12} {'Origen':<8} {'Tool':<20} {'Llamadas':>8} {'Clientes':>8} {'Errores':>8} {'Límite':>7}")
+    print("-" * 77)
+    for f in filas:
+        print(
+            f"{str(f.dia):<12} {f.origen:<8} {f.tool:<20} {f.llamadas:>8} "
+            f"{f.clientes:>8} {f.errores:>8} {f.rechazos_limite:>7}"
+        )
+
+
+def cmd_mcp_purgar_consultas(args: argparse.Namespace) -> None:
+    """Borra las consultas al MCP más viejas que MCP_RETENCION_DIAS."""
+    from femiscraper.storage.repository import ConsultaMcpRepository
+
+    antes_de = datetime.now(timezone.utc) - timedelta(days=settings.MCP_RETENCION_DIAS)
+    with SessionLocal() as session:
+        borradas = ConsultaMcpRepository(session).purgar(antes_de)
+        session.commit()
+    print(f"Consultas MCP purgadas: {borradas} (anteriores a {settings.MCP_RETENCION_DIAS} días)")
+
+
 def cmd_train(args: argparse.Namespace) -> None:
     from femiscraper.classifier.trainer import ClassifierTrainer
 
@@ -737,6 +769,13 @@ def main() -> None:
     p_mcp.add_argument("--port", type=int, default=settings.MCP_PORT, help="Puerto de bind (default: %(default)s)")
     p_mcp.add_argument("--model", default=settings.EMBEDDING_MODEL, help="Modelo embedder a usar (default: %(default)s)")
     p_mcp.set_defaults(func=cmd_mcp_serve)
+
+    p_mcpc = sub.add_parser("mcp-consultas", help="Resumen de las consultas al MCP (por día, origen y tool)")
+    p_mcpc.add_argument("--dias", type=int, default=7, help="Días hacia atrás (default: %(default)s)")
+    p_mcpc.set_defaults(func=cmd_mcp_consultas)
+
+    p_mcpp = sub.add_parser("mcp-purgar-consultas", help="Borrar consultas al MCP más viejas que MCP_RETENCION_DIAS")
+    p_mcpp.set_defaults(func=cmd_mcp_purgar_consultas)
 
     p_train = sub.add_parser("train", help="Entrenar clasificador TF-IDF + LR")
     p_train.add_argument("--csv", default="dataset_labels.csv", help="Dataset CSV de entrada (default: %(default)s)")

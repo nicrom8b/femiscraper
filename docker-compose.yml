@@ -62,6 +62,17 @@ services:
     networks:
       - default
       - siempre_vivas_net
+      - caddy_edge
+    # Acceso público en mcp.siempre-vivas.com (change `mcp-publico`). El puerto
+    # del host queda en 127.0.0.1: lo público entra SOLO por Caddy, que marca
+    # el tráfico con X-Siempre-Vivas-Origen; sin esa marca el MCP lo trata como
+    # interno (el chatbot) y no aplica el límite. Ver tests/test_mcp_publicacion_compose.py
+    labels:
+      caddy: mcp.siempre-vivas.com
+      caddy.reverse_proxy: "{{upstreams 8001}}"
+      # HTTP Streamable responde por SSE: sin flush, Caddy bufferiza la respuesta.
+      caddy.reverse_proxy.flush_interval: "-1"
+      caddy.reverse_proxy.header_up: "X-Siempre-Vivas-Origen publico"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8001/health"]
       interval: 10s
@@ -115,6 +126,8 @@ services:
 
 networks:
   siempre_vivas_net:
+    external: true
+  caddy_edge:
     external: true
 
 volumes:
