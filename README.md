@@ -145,6 +145,8 @@ Requisitos y advertencias del despliegue:
 | `extraer` | `--dry-run`, `--limit N`, `--umbral`, `--model`, `--force`, `--todas`, `--reset-llm` | Capa 2 sobre relevantes |
 | `ingest` | `--retries 1`, `--backoff-base 30`, `--model`, `--classifier-model` | `scrape → classify → embed → extraer` con lock y resumen |
 | `mcp-serve` | `--host`, `--port`, `--model` | Servidor MCP HTTP Streamable |
+| `mcp-consultas` | `--dias 7` | Resumen de las consultas al MCP por día, origen y tool |
+| `mcp-purgar-consultas` | — | Borra las consultas más viejas que `MCP_RETENCION_DIAS` (lo corre el cron) |
 
 Ejemplos:
 
@@ -192,8 +194,19 @@ Notas:
 
 ## Servidor MCP
 
-HTTP Streamable en `http://<host>:8001/mcp`, health en `/health`, sin autenticación (el puerto se
-publica solo en `127.0.0.1`).
+HTTP Streamable en `http://<host>:8001/mcp`, health en `/health`. Es público en
+`https://mcp.siempre-vivas.com/mcp`: sin registro, con un límite por cliente (10 llamadas por
+minuto, 120 por hora) y registro de cada consulta en `mcp_consultas`, con la IP seudonimizada. Lo
+público entra solo por Caddy; el puerto del host se publica en `127.0.0.1` y el chatbot entra por la
+red interna, sin límite. Detalle en `ARCHITECTURE.md` § 9.1.
+
+```bash
+# Agregarlo a Claude Code
+claude mcp add --transport http siempre-vivas https://mcp.siempre-vivas.com/mcp
+
+# Uso del MCP: llamadas por día, origen (publico/interno) y tool
+uv run python -m femiscraper.main mcp-consultas --dias 7
+```
 
 | Tool | Parámetros | Devuelve |
 |---|---|---|
@@ -227,6 +240,11 @@ documentación.
 | `EMBEDDING_THREADS` | no | `2` | Tope de hilos de CPU del modelo de embeddings |
 | `EMBEDDING_MODEL_PATH` | no | vacío | Directorio local con los pesos del modelo |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | no | `0.0.0.0` / `8001` / `/mcp` | Servidor MCP |
+| `MCP_SAL_IP` | sí (producción) | vacío | Secreto para seudonimizar la IP de las consultas públicas. Sin él, se rechazan |
+| `MCP_LIMITE_POR_MINUTO` / `MCP_LIMITE_POR_HORA` | no | `10` / `120` | Límite de llamadas a tools por cliente público |
+| `MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS` | no | `2` | Tope de `buscar_noticias` públicas a la vez |
+| `MCP_RETENCION_DIAS` | no | `180` | Días que se guardan las consultas al MCP |
+| `MCP_HOSTS_PERMITIDOS` | no | `mcp.siempre-vivas.com`, `femiscraper-mcp:8001`, `localhost:8001`, `127.0.0.1:8001` | Valores de `Host` aceptados (JSON) |
 | `OPENCODE_GO_API_KEY` | para la capa 2 | vacío | Credencial de OpenCode Go (se obtiene con `opencode auth login`) |
 | `LLM_MODEL` | no | `openai/deepseek-v4-flash` | Modelo de la capa 2 |
 | `LLM_BASE_URL` | no | `https://opencode.ai/zen/go/v1` | Endpoint del proveedor |
