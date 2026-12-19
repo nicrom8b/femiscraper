@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from femiscraper.config import settings
-from femiscraper.storage.models import Noticia, NoticiaFragmento, RevisionCapa2
+from femiscraper.storage.models import McpConsulta, Noticia, NoticiaFragmento, RevisionCapa2
 from femiscraper.storage.schemas import Agresor, Lugar, Victima
 
 # Tipos de nota que llevan marca de jurisdicción (`fuera_de_jujuy`).
@@ -775,3 +775,45 @@ def _aplicar_filtros_listado(
     if fuera_de_jujuy is not None:
         stmt = stmt.where(_condicion_fuera_de_jujuy(fuera_de_jujuy))
     return stmt
+
+
+class ConsultaMcpRepository:
+    """Registro de llamadas a las tools del MCP (`mcp_consultas`)."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def guardar(self, fila: dict[str, Any]) -> McpConsulta:
+        consulta = McpConsulta(**fila)
+        self.session.add(consulta)
+        return consulta
+
+    def purgar(self, antes_de: datetime) -> int:
+        """Borra las consultas anteriores a `antes_de`; devuelve cuántas."""
+        resultado = self.session.execute(
+            delete(McpConsulta).where(McpConsulta.creado_en < antes_de)
+        )
+        return resultado.rowcount or 0
+
+    def resumen(self, desde: datetime) -> list:
+        """Llamadas por día, origen y tool desde `desde` (día en hora de Jujuy).
+
+        Cada fila trae `dia`, `origen`, `tool`, `llamadas`, `clientes`
+        (identidades distintas), `errores` y `rechazos_limite`.
+        """
+        dia = func.date(func.timezone("America/Argentina/Jujuy", McpConsulta.creado_en))
+        consulta = (
+            select(
+                dia.label("dia"),
+                McpConsulta.origen,
+                McpConsulta.tool,
+                func.count().label("llamadas"),
+                func.count(func.distinct(McpConsulta.identidad)).label("clientes"),
+                func.count().filter(McpConsulta.error.is_(True)).label("errores"),
+                func.count().filter(McpConsulta.error_msg == "limite").label("rechazos_limite"),
+            )
+            .where(McpConsulta.creado_en >= desde)
+            .group_by(dia, McpConsulta.origen, McpConsulta.tool)
+            .order_by(dia.desc(), McpConsulta.origen, McpConsulta.tool)
+        )
+        return list(self.session.execute(consulta))

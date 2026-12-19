@@ -225,3 +225,32 @@ class RevisionCapa2(Base):
             name="ck_revisiones_semilla",
         ),
     )
+
+
+class McpConsulta(Base):
+    """Una llamada a una tool del servidor MCP (change `mcp-publico`).
+
+    `origen` separa el acceso público (por Caddy, con límite) del chatbot
+    (red interna). `identidad` es la IP seudonimizada con una sal diaria; la IP
+    nunca se guarda. Se purga a los `MCP_RETENCION_DIAS` días.
+    """
+
+    __tablename__ = "mcp_consultas"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    creado_en = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    origen = Column(String(10), nullable=False)
+    tool = Column(String(50), nullable=False)
+    argumentos = Column(JSONB, nullable=False, server_default="{}")
+    n_resultados = Column(Integer, nullable=True)
+    duracion_ms = Column(Integer, nullable=False)
+    error = Column(Boolean, nullable=False, server_default="false")
+    error_msg = Column(Text, nullable=True)
+    cliente = Column(String(100), nullable=True)
+    sesion = Column(String(100), nullable=True)
+    identidad = Column(String(16), nullable=True)
+
+    __table_args__ = (
+        Index("idx_mcp_consultas_creado_en", "creado_en"),
+        CheckConstraint("origen IN ('publico', 'interno')", name="ck_mcp_consultas_origen"),
+    )

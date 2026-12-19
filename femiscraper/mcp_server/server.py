@@ -7,13 +7,15 @@ from datetime import date
 from typing import Any
 
 from loguru import logger
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP  # noqa: F401 - Context resuelve el `ctx` de las tools
 from mcp.server.fastmcp.exceptions import ToolError
 from sqlalchemy.exc import SQLAlchemyError
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from femiscraper.config import settings
+from femiscraper.mcp_server.acceso import consulta_registrada
 from femiscraper.mcp_server.deps import build_retriever, get_session_factory
 from femiscraper.mcp_server.schemas import (
     BusquedaResult,
@@ -26,13 +28,15 @@ from femiscraper.mcp_server.schemas import (
 )
 from femiscraper.rag.filters import CLASIFICACIONES_VALIDAS, RAGFilters, validar_tipo_caso
 from femiscraper.rag.retriever import validar_top_k
-from femiscraper.storage.repository import NoticiaRepository
+from femiscraper.storage.repository import ConsultaMcpRepository, NoticiaRepository
 
 
 @dataclass
 class MCPState:
     retriever: Any | None = None
     session_factory: Any | None = None
+    # Guarda una fila de `mcp_consultas`; None = sin registro (tests, CLI).
+    registro: Any | None = None
     ready: bool = False
 
 
@@ -44,6 +48,7 @@ async def lifespan(server: FastMCP):
     state.ready = False
     state.session_factory = get_session_factory()
     state.retriever = build_retriever(session_factory=state.session_factory)
+    state.registro = _registro_en_base(state.session_factory)
     state.ready = True
     try:
         yield state
@@ -51,12 +56,41 @@ async def lifespan(server: FastMCP):
         state.ready = False
 
 
+def _registro_en_base(session_factory):
+    def guardar(fila: dict) -> None:
+        with session_factory() as session:
+            ConsultaMcpRepository(session).guardar(fila)
+            session.commit()
+
+    return guardar
+
+
+INSTRUCCIONES = """Corpus de Siempre Vivas: noticias sobre femicidios y violencia de género publicadas por medios digitales de Jujuy (Argentina), clasificadas. Cada resultado es una nota periodística, no un caso: el mismo hecho aparece en varias notas.
+
+Al usar estos datos:
+- Citá el medio y la fecha de cada nota, con su URL.
+- Nombrá a las víctimas como personas, no como "el caso", y sin detalles morbosos del crimen.
+- Advertí sobre el subregistro: el corpus refleja lo que publicaron los medios, no todos los hechos.
+- No presentes como jujeño un hecho marcado `fuera_de_jujuy: true`.
+
+Acceso público y sin registro, con límite de uso. Proyecto Siempre Vivas: https://siempre-vivas.com"""
+
+
 mcp = FastMCP(
     "femiscraper",
+    instructions=INSTRUCCIONES,
     host=settings.MCP_HOST,
     port=settings.MCP_PORT,
     streamable_http_path=settings.MCP_PATH,
+    # Protección contra DNS rebinding: solo los hosts por los que se llega al MCP.
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=settings.MCP_HOSTS_PERMITIDOS,
+    ),
 )
+
+# Cada tool aplica el acceso público y registra la llamada (ver acceso.py).
+registrada = consulta_registrada(lambda: state.registro)
 
 
 # En un listado el agente enumera decenas de notas: alcanza con el arranque de
@@ -117,6 +151,7 @@ def _buscar(query: str, filtros: RAGFilters, top_k: int):
 
 
 @mcp.tool()
+@registrada
 async def buscar_noticias(
     query: str,
     top_k: int = 5,
@@ -185,6 +220,7 @@ async def buscar_noticias(
 
 
 @mcp.tool()
+@registrada
 async def consultar_caso(id: int) -> NoticiaCompleta:
     """Detalle de una noticia por su `id` (el que devuelven las otras tools).
 
@@ -214,6 +250,7 @@ async def consultar_caso(id: int) -> NoticiaCompleta:
 
 
 @mcp.tool()
+@registrada
 async def estadisticas(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
@@ -242,6 +279,7 @@ async def estadisticas(
 
 
 @mcp.tool()
+@registrada
 async def listar_por_filtros(
     fuente: str | None = None,
     departamento: str | None = None,
@@ -318,6 +356,7 @@ async def listar_por_filtros(
 
 
 @mcp.tool()
+@registrada
 async def buscar_texto(termino: str, limit: int = 20) -> ListaResult:
     """Búsqueda literal de `termino` en el título y el texto de las noticias.
 
