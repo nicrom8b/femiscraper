@@ -17,7 +17,7 @@ Prototipo de sistema RAG+MCP para extracción de noticias sobre femicidios en Ju
 - `openspec/specs/dataset-sampling/spec.md` — DatasetSampler, FuenteStats, SampleResult
 - Otras specs vigentes: `openspec/specs/{deployment,embedding-pipeline,embeddings,ingest,pipeline,scraper-runner,source-validation}/spec.md`
 - `openspec/specs/mcp-server/spec.md` — servidor MCP (sincronizado el 2026-11-22)
-- `openspec/specs/{storage,rag-retrieval,rag-eval,llm-extraction,fragmentacion-notas,jurisdiccion-nota}/spec.md`
+- `openspec/specs/{storage,rag-retrieval,rag-eval,llm-extraction,fragmentacion-notas,jurisdiccion-nota,scraping-recuperacion}/spec.md`
   — requisitos sincronizados desde los changes archivados; `storage/spec.md` complementa a `storage.md`
 - `ARCHITECTURE.md` — estado real del sistema y del despliegue (verificado 2026-10-12)
 - `openspec/references/crashscraper-patterns.md` — patrones HTML documentados
