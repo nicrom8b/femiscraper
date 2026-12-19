@@ -195,8 +195,8 @@ Notas:
 ## Servidor MCP
 
 HTTP Streamable en `http://<host>:8001/mcp`, health en `/health`. Es público en
-`https://mcp.siempre-vivas.com/mcp`: sin registro, con un límite por cliente (10 llamadas por
-minuto, 120 por hora) y registro de cada consulta en `mcp_consultas`, con la IP seudonimizada. Lo
+`https://mcp.siempre-vivas.com/mcp`: sin registro, con un límite por cliente (30 llamadas por
+minuto, 300 por hora) y registro de cada consulta en `mcp_consultas`, con la IP seudonimizada. Lo
 público entra solo por Caddy; el puerto del host se publica en `127.0.0.1` y el chatbot entra por la
 red interna, sin límite. Detalle en `ARCHITECTURE.md` § 9.1.
 
@@ -241,7 +241,7 @@ documentación.
 | `EMBEDDING_MODEL_PATH` | no | vacío | Directorio local con los pesos del modelo |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | no | `0.0.0.0` / `8001` / `/mcp` | Servidor MCP |
 | `MCP_SAL_IP` | sí (producción) | vacío | Secreto para seudonimizar la IP de las consultas públicas. Sin él, se rechazan |
-| `MCP_LIMITE_POR_MINUTO` / `MCP_LIMITE_POR_HORA` | no | `10` / `120` | Límite de llamadas a tools por cliente público |
+| `MCP_LIMITE_POR_MINUTO` / `MCP_LIMITE_POR_HORA` | no | `30` / `300` | Límite de llamadas a tools por cliente público |
 | `MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS` | no | `2` | Tope de `buscar_noticias` públicas a la vez |
 | `MCP_RETENCION_DIAS` | no | `180` | Días que se guardan las consultas al MCP |
 | `MCP_HOSTS_PERMITIDOS` | no | `mcp.siempre-vivas.com`, `femiscraper-mcp:8001`, `localhost:8001`, `127.0.0.1:8001` | Valores de `Host` aceptados (JSON) |

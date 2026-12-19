@@ -120,7 +120,7 @@ castellano.
 5. `docker compose up -d femiscraper-mcp`, y después reiniciar `chatbot-api-1`, que es la regla del
    chatbot tras recrear el MCP.
 6. Verificar: `/health`; `claude mcp add` contra `https://mcp.siempre-vivas.com/mcp`; una búsqueda;
-   el límite (11 llamadas en un minuto); las filas en `mcp_consultas` con origen correcto; el smoke
+   el límite (31 llamadas en un minuto); las filas en `mcp_consultas` con origen correcto; el smoke
    del chatbot.
 
 Rollback: sacar los labels y la red `caddy_edge` del servicio y recrearlo. La tabla puede quedar.

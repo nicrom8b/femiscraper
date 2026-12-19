@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from femiscraper.config import settings
 from femiscraper.mcp_server import acceso
 
 
@@ -98,3 +99,10 @@ def test_recorta_argumentos_largos():
 
 def test_recorta_serializa_fechas():
     assert acceso.recortar({"fecha_desde": date(2020, 1, 1)}) == {"fecha_desde": "2020-01-01"}
+
+
+def test_defaults_dejan_pasar_una_pregunta_completa():
+    """La respuesta más larga del chatbot en producción usó 28 llamadas al MCP."""
+    lim = acceso.Limitador(settings.MCP_LIMITE_POR_MINUTO, settings.MCP_LIMITE_POR_HORA)
+    assert all(lim.registrar("c1", ahora=float(i)) is None for i in range(28))
+    assert (settings.MCP_LIMITE_POR_MINUTO, settings.MCP_LIMITE_POR_HORA) == (30, 300)

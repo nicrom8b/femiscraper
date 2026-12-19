@@ -12,14 +12,14 @@ The system SHALL classify every HTTP request to the MCP server as `publico` when
 - **THEN** its origin is `interno` and no usage limit applies
 
 ### Requirement: Límite de uso público por cliente
-The system SHALL limit tool calls with origin `publico` per client identity to `MCP_LIMITE_POR_MINUTO` (default 10) per minute and `MCP_LIMITE_POR_HORA` (default 120) per hour. Protocol messages that are not tool calls (initialize, tools/list, ping) SHALL NOT count. A call over the limit SHALL fail with a tool error that states the limit and how many seconds to wait, and SHALL NOT run the tool.
+The system SHALL limit tool calls with origin `publico` per client identity to `MCP_LIMITE_POR_MINUTO` (default 30) per minute and `MCP_LIMITE_POR_HORA` (default 300) per hour. Protocol messages that are not tool calls (initialize, tools/list, ping) SHALL NOT count. A call over the limit SHALL fail with a tool error that states the limit and how many seconds to wait, and SHALL NOT run the tool.
 
 #### Scenario: Dentro del límite
-- **WHEN** a public client makes its 10th tool call within a minute
+- **WHEN** a public client makes its 30th tool call within a minute
 - **THEN** the tool runs normally
 
 #### Scenario: Fuera del límite
-- **WHEN** a public client makes its 11th tool call within a minute
+- **WHEN** a public client makes its 31st tool call within a minute
 - **THEN** the call returns a tool error mentioning the limit and the seconds to wait, and the tool does not run
 
 #### Scenario: Listar tools no cuenta

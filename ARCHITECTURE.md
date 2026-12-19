@@ -617,7 +617,7 @@ corrigieron después). Detalle en `docs/eval_retrieval.md` § 10.
   sin ese header por la red Docker `siempre_vivas_net` (origen `interno`, sin límite).
 - **`mcp_server/acceso.py`:** el decorador `consulta_registrada` envuelve las 5 tools y recibe el
   `Context` de FastMCP, que queda fuera del schema. Para lo público aplica tres cosas:
-  - un límite por cliente: `MCP_LIMITE_POR_MINUTO` = 10 y `MCP_LIMITE_POR_HORA` = 120 llamadas a
+  - un límite por cliente: `MCP_LIMITE_POR_MINUTO` = 30 y `MCP_LIMITE_POR_HORA` = 300 llamadas a
     tools, en ventanas deslizantes en memoria (`tools/list` no cuenta);
   - como máximo `MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS` = 2 `buscar_noticias` a la vez (e5 en CPU);
     la siguiente espera 30 s y después falla con "servicio ocupado";
