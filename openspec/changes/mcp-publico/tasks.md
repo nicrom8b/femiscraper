@@ -28,8 +28,16 @@
 
 ## 4. Despliegue (con OK explícito)
 
-- [ ] 4.1 Migración `0013` en producción
-- [ ] 4.2 Imagen `serve` construida en el Mac (amd64) y cargada con `docker load`
-- [ ] 4.3 `MCP_SAL_IP` en el `.env` del server; contenedor `cloudflare-ddns-siemprevivas-mcp`
-- [ ] 4.4 `docker compose up -d femiscraper-mcp`; reiniciar `chatbot-api-1`
-- [ ] 4.5 Verificación: `/health`, `claude mcp add` público, búsqueda, límite, filas en `mcp_consultas`, `smoke.mjs` del chatbot
+- [x] 4.1 Migración `0013` en producción
+- [x] 4.2 Imagen `serve` construida en el Mac (amd64) y cargada con `docker load`
+- [x] 4.3 `MCP_SAL_IP` en el `.env` del server; contenedor `cloudflare-ddns-siemprevivas-mcp`
+- [x] 4.4 `docker compose up -d femiscraper-mcp`; reiniciar `chatbot-api-1`
+- [x] 4.5 Verificación: `/health`, `claude mcp add` público, búsqueda, límite, filas en `mcp_consultas`, `smoke.mjs` del chatbot
+
+Desplegado el 2026-12-19 (main en 34b8532). Migración 0013 aplicada por psql con el SQL offline de
+Alembic; imágenes `serve` reconstruidas en el server con `nice` (la capa de dependencias venía de
+caché: 1,5 s); rollback en `femiscraper-*:rollback-6115f8a`. Verificado: `/health` 200 con TLS
+válido; `claude mcp add` contra el subdominio conecta y responde (21.589 notas, 2.616 relevantes);
+el límite rechaza la llamada 61 del minuto; el chatbot registró sus 5 tools y `smoke.mjs` respondió
+con 4 fuentes; `mcp_consultas` separa `publico` (con identidad, cliente `claude-code/…`) de
+`interno` (sin identidad ni límite), sin IPs en ninguna fila.
