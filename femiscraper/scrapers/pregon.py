@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://www.pregon.com.ar/Policial"
 AJAX_URL = "https://www.pregon.com.ar/CalledConsultasExternas.php"
+SITEMAP_URL = "https://www.pregon.com.ar/sitemap.xml"
+NOTA_URL = "https://www.pregon.com.ar/nota"
+SECCION_POLICIAL = "policial"  # `articleSection` del JSON-LD, sin distinguir mayúsculas
 SECTION_ID = 91  # sección "Policial" en el CMS de Pregón
 
 _AJAX_HEADERS = {
@@ -27,14 +30,22 @@ _AJAX_HEADERS = {
 
 _RE_ID = re.compile(r"/nota/-?(\d+)/")
 _RE_NOTA = re.compile(r"https://www\.pregon\.com\.ar/nota/-?\d+/\d{4}/\d{1,2}/[^\"'\s<>]+")
+_RE_LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
+# Solo notas propias (id positivo); el año y el mes van en la URL.
+_RE_NOTA_PROPIA = re.compile(r"^https://www\.pregon\.com\.ar/nota/(\d+)/(\d{4})/(\d{1,2})/")
 _QUANTITY = 100  # batch grande para minimizar requests y llegar más atrás en histórico
 
 
 class PregonScraper(BaseScraper):
 
-    def __init__(self, **kwargs):
+    def __init__(self, sitemap: bool = False, **kwargs):
         super().__init__(**kwargs)
         self._session.verify = False  # pregon.com.ar usa cert auto-firmado
+        # Modo recuperación: descubrir notas por el sitemap en vez del listado
+        # (cuyo endpoint AJAX corta por límite de pedidos). Requiere ventana.
+        if sitemap and self.fecha_desde is None:
+            raise ValueError("pregon: el modo sitemap requiere fecha_desde")
+        self.sitemap = sitemap
 
     @property
     def fuente(self) -> str:
@@ -130,7 +141,60 @@ class PregonScraper(BaseScraper):
             fuente=self.fuente,
         )
 
+    def _notas_del_sitemap(self) -> list[tuple[int, str]]:
+        """(id, url) de las notas propias cuyo mes cae en la ventana, sin repetir ids."""
+        assert self.fecha_desde is not None
+        lo = (self.fecha_desde.year, self.fecha_desde.month)
+        tope = self.fecha_hasta or date.today()
+        hi = (tope.year, tope.month)
+        notas: dict[int, str] = {}
+        for loc in _RE_LOC.findall(self._get(SITEMAP_URL)):
+            m = _RE_NOTA_PROPIA.match(loc)
+            if not m:
+                continue
+            id_, anio, mes = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if lo <= (anio, mes) <= hi:
+                notas.setdefault(id_, loc)
+        return sorted(notas.items())
+
+    def _seccion(self, html: str) -> str:
+        soup = BeautifulSoup(html, "html.parser")
+        for script in soup.find_all("script", type="application/ld+json"):
+            try:
+                data = json.loads(script.string or "")
+            except (json.JSONDecodeError, ValueError):
+                continue
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if isinstance(item, dict) and item.get("@type") == "NewsArticle":
+                    seccion = item.get("articleSection", "")
+                    return seccion.strip().casefold() if isinstance(seccion, str) else ""
+        return ""
+
+    def _scrape_sitemap(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
+        notas = self._notas_del_sitemap()
+        logger.info("pregon: %d notas propias del sitemap en la ventana", len(notas))
+        for id_, url in notas:
+            # Por id y no por URL: el listado guarda a veces el slug truncado.
+            if repo is not None and repo.existe_prefijo(f"{NOTA_URL}/{id_}/"):
+                continue
+            html = self._get(url)
+            if self._seccion(html) != SECCION_POLICIAL:
+                continue
+            articulo = self._parsear_articulo(url, html)
+            if articulo is None:
+                continue
+            if articulo.fecha < self.piso:
+                continue
+            if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
+                continue
+            yield articulo
+
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
+        if self.sitemap:
+            yield from self._scrape_sitemap(repo)
+            return
+
         # En backfill (con ventana) NO se puede cortar cuando la primera página ya
         # es conocida: los artículos viejos están más abajo. Se pagina hasta el
         # piso de fechas o hasta que el endpoint deje de avanzar (estancamiento).

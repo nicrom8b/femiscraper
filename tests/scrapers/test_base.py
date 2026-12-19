@@ -1,5 +1,7 @@
 from datetime import date
 
+import responses as responses_lib
+
 from femiscraper.pipeline.normalizer import normalize_date
 from femiscraper.scrapers.base import BaseScraper
 
@@ -44,3 +46,15 @@ def test_normalize_date_respeta_techo_de_ventana():
 
 def test_normalize_date_sin_techo_mantiene_comportamiento():
     assert normalize_date(date(2030, 1, 1), date(2021, 1, 1)) == date(2030, 1, 1)
+
+
+@responses_lib.activate
+def test_pedido_devuelve_respuesta_sin_seguir_redireccion():
+    url = "https://example.com/-n1"
+    responses_lib.add(
+        responses_lib.HEAD, url, status=301, headers={"Location": "/tag/nota-n1"}
+    )
+    scraper = _DummyScraper(fecha_limite=date(2025, 1, 1), delay_articulo=0)
+    resp = scraper._pedido("HEAD", url, allow_redirects=False)
+    assert resp.status_code == 301
+    assert resp.headers["Location"] == "/tag/nota-n1"
