@@ -22,7 +22,7 @@ consultas.
 - **Origen de cada request**: Caddy agrega el header `X-Siempre-Vivas-Origen: publico`. Lo que llega
   por la red interna (el chatbot) es `interno`. El puerto del host sigue publicado solo en
   `127.0.0.1`.
-- **Límite de uso para el origen público**, por IP: 60 llamadas a tools por minuto y 300 por hora,
+- **Límite de uso para el origen público**, por IP: 60 llamadas a tools por minuto y 600 por hora,
   y como mucho 2 `buscar_noticias` públicas a la vez (son las que usan CPU). Al pasarse, la tool
   responde un error claro con el tiempo de espera. El chatbot (`interno`) no tiene límite.
 - **Hosts permitidos** explícitos en el transporte (protección contra DNS rebinding):
@@ -61,7 +61,7 @@ consultas.
 - Código: `femiscraper/mcp_server/` (middleware de origen y límite, registro), `femiscraper/storage/`
   (modelo y repositorio), `femiscraper/main.py` (comandos), `alembic/versions/0013_*`,
   `femiscraper/config.py`, `docker-compose.yml`, `scripts/crontab`.
-- Variables nuevas: `MCP_LIMITE_POR_MINUTO` (60), `MCP_LIMITE_POR_HORA` (300),
+- Variables nuevas: `MCP_LIMITE_POR_MINUTO` (60), `MCP_LIMITE_POR_HORA` (600),
   `MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS` (2), `MCP_RETENCION_DIAS` (180), `MCP_SAL_IP` (secreto,
   obligatoria si hay tráfico público).
 - Infra: contenedor `cloudflare-ddns-siemprevivas-mcp` en `/data/nicro/docker-services/ddns`.

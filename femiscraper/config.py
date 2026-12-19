@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # el límite por minuto deja pasar dos preguntas largas seguidas. Lo costoso (e5)
     # lo acota MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS.
     MCP_LIMITE_POR_MINUTO: int = 60
-    MCP_LIMITE_POR_HORA: int = 300
+    MCP_LIMITE_POR_HORA: int = 600
     # buscar_noticias calcula embeddings en CPU: tope de búsquedas públicas a la vez.
     MCP_BUSQUEDAS_PUBLICAS_SIMULTANEAS: int = 2
     MCP_RETENCION_DIAS: int = 180
