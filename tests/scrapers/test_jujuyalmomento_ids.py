@@ -103,3 +103,16 @@ def test_parsear_rango_ids(texto, esperado):
 def test_parsear_rango_ids_invalido(texto):
     with pytest.raises(ValueError):
         parsear_rango_ids(texto)
+
+
+@responses_lib.activate
+def test_ids_informa_avance_y_total(articulo_html, caplog):
+    poli = f"{SITIO}/robo/un-robo-n400"
+    _redirige(400, poli)
+    _redirige(401, SITIO)
+    responses_lib.add(responses_lib.GET, poli, body=_variante(articulo_html), status=200)
+
+    with caplog.at_level("INFO", logger="femiscraper.scrapers.jujuyalmomento"):
+        list(_scraper(ids=range(400, 402)).scrape())
+
+    assert "fin del recorrido de 2 ids, 1 de Policiales" in caplog.text

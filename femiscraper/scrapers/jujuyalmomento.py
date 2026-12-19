@@ -127,9 +127,13 @@ class JujuyAlMomentoScraper(BaseScraper):
 
     def _scrape_ids(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
         assert self.ids is not None
+        encontradas = 0
         for n, id_ in enumerate(self.ids, start=1):
             if n % 100 == 0:
-                logger.info("jujuyalmomento: id %d (%d/%d)", id_, n, len(self.ids))
+                logger.info(
+                    "jujuyalmomento: id %d (%d/%d), %d de Policiales",
+                    id_, n, len(self.ids), encontradas,
+                )
             url = self._url_canonica(id_)
             if url is None:
                 continue
@@ -145,7 +149,12 @@ class JujuyAlMomentoScraper(BaseScraper):
                 continue
             if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
                 continue
+            encontradas += 1
             yield articulo
+        logger.info(
+            "jujuyalmomento: fin del recorrido de %d ids, %d de Policiales",
+            len(self.ids), encontradas,
+        )
 
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
         if self.ids is not None:

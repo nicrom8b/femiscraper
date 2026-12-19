@@ -96,3 +96,15 @@ def test_sitemap_dedupica_ids_repetidos(articulo_html):
 def test_sitemap_requiere_fecha_desde():
     with pytest.raises(ValueError):
         PregonScraper(fecha_limite=date(2025, 1, 1), sitemap=True)
+
+
+@responses_lib.activate
+def test_sitemap_informa_total(articulo_html, caplog):
+    nueva = f"{NOTA}/31390/2026/11/apunalo-a-su-pareja"
+    responses_lib.add(responses_lib.GET, SITEMAP_URL, body=_sitemap(nueva), status=200)
+    responses_lib.add(responses_lib.GET, nueva, body=_variante(articulo_html), status=200)
+
+    with caplog.at_level("INFO", logger="femiscraper.scrapers.pregon"):
+        list(_scraper().scrape())
+
+    assert "1 notas revisadas, 1 de Policial" in caplog.text

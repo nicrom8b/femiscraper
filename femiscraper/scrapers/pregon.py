@@ -174,7 +174,13 @@ class PregonScraper(BaseScraper):
     def _scrape_sitemap(self, repo: "NoticiaRepository | None") -> Iterator[RawArticle]:
         notas = self._notas_del_sitemap()
         logger.info("pregon: %d notas propias del sitemap en la ventana", len(notas))
-        for id_, url in notas:
+        encontradas = 0
+        for n, id_url in enumerate(notas, start=1):
+            id_, url = id_url
+            if n % 25 == 0:
+                logger.info(
+                    "pregon: nota %d (%d/%d), %d de Policial", id_, n, len(notas), encontradas
+                )
             # Por id y no por URL: el listado guarda a veces el slug truncado.
             if repo is not None and repo.existe_prefijo(f"{NOTA_URL}/{id_}/"):
                 continue
@@ -188,7 +194,11 @@ class PregonScraper(BaseScraper):
                 continue
             if self.fecha_hasta is not None and articulo.fecha > self.fecha_hasta:
                 continue
+            encontradas += 1
             yield articulo
+        logger.info(
+            "pregon: fin del sitemap, %d notas revisadas, %d de Policial", len(notas), encontradas
+        )
 
     def scrape(self, repo: "NoticiaRepository | None" = None) -> Iterator[RawArticle]:
         if self.sitemap:
