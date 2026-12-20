@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: femiscraper
+          POSTGRES_PASSWORD: femiscraper
+          POSTGRES_DB: femiscraper
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U femiscraper"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_URL: postgresql+psycopg://femiscraper:femiscraper@localhost:5432/femiscraper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Dependencias
+        run: uv sync --frozen --extra llm
+      - name: Lint
+        run: uv run ruff check femiscraper/ tests/
+      - name: Migraciones
+        run: uv run alembic upgrade head
+      - name: Tests (sin los que cargan el modelo e5)
+        run: uv run pytest -m "not slow" -q

@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "Si usás este software o sus resultados, citalo con estos datos."
+type: software
+title: "femiscraper: recolección, clasificación y búsqueda semántica de noticias sobre femicidios en Jujuy, expuestas mediante MCP"
+abstract: >-
+  Backend del Trabajo Final «Sistema RAG+MCP para extracción de noticias sobre
+  femicidios en Jujuy» (Licenciatura en Ingeniería Informática, Universidad
+  Nacional de Jujuy). Recolecta la sección policiales de diez medios digitales de
+  Jujuy, clasifica las noticias en dos capas (TF-IDF con regresión logística y un
+  modelo de lenguaje que asigna el tipo de caso y extrae campos del protocolo
+  UFEM), las indexa con embeddings en PostgreSQL con pgvector y las expone a
+  agentes conversacionales mediante el Model Context Protocol.
+authors:
+  - family-names: Riera
+    given-names: Jorge Justino
+    affiliation: "Facultad de Ingeniería, Universidad Nacional de Jujuy"
+repository-code: "https://github.com/nicrom8b/femiscraper"
+license: GPL-3.0-or-later
+version: 1.0.0
+date-released: "2026-12-19"
+keywords:
+  - femicidios
+  - violencia de género
+  - Jujuy
+  - recuperación de información
+  - RAG
+  - Model Context Protocol
+  - pgvector
+  - scraping

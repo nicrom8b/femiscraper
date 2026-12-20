@@ -7,9 +7,15 @@ Requires:
 
 Run with:  uv run pytest tests/rag/test_integration.py -v -m slow
 """
+import os
 from datetime import date
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.path.isdir("/tmp/multilingual-e5-base"),
+    reason="falta el modelo e5 en /tmp/multilingual-e5-base (scripts/setup_e5_model.sh)",
+)
 
 
 @pytest.mark.slow

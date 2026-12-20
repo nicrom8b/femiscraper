@@ -22,7 +22,7 @@ El sistema hace cuatro cosas, en este orden:
 
 1. **Scraping** de los 10 medios, con deduplicación por URL.
 2. **Clasificación en dos capas:** una compuerta binaria barata (TF-IDF + regresión logística) y
-   un LLM (DeepSeek V4 Flash vía OpenCode Go) que sub-clasifica el tipo de caso, extrae los campos
+   un LLM (DeepSeek V4.1 Flash vía OpenCode Go; V4 Flash hasta fines de octubre de 2026) que sub-clasifica el tipo de caso, extrae los campos
    UFEM y actúa como segundo filtro.
 3. **Indexado semántico** de las noticias relevantes con `intfloat/multilingual-e5-base` en
    PostgreSQL + pgvector.
@@ -39,7 +39,7 @@ flowchart LR
         S["1. scrape<br/>10 scrapers en paralelo"]
         C1["2. classify — capa 1<br/>TF-IDF + LR, umbral 0,45<br/>relevante / irrelevante"]
         E["3. embed<br/>multilingual-e5-base (768)<br/>solo relevantes"]
-        C2["4. extraer — capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + UFEM"]
+        C2["4. extraer — capa 2<br/>DeepSeek V4.1 Flash<br/>tipo_caso + UFEM"]
     end
 
     DB[("PostgreSQL 16 + pgvector<br/>tabla noticias<br/>índice HNSW coseno")]
@@ -258,9 +258,9 @@ flowchart LR
   `docker compose run` interno resuelva las rutas relativas del compose igual que afuera.
 - Guard de regresión: `tests/test_scheduler_config.py`.
 
-En Mordor el crontab apunta a `/home/nicro/code/femiscraper`, que es un symlink a
-`/data/nicro/code/femiscraper` (donde está el clon). El scheduler se creó desde
-`/home/nicro/code/femiscraper`, así que el mount y el `cd` coinciden.
+En el servidor de producción el crontab apunta a `~/code/femiscraper`, que es un symlink al
+disco de datos (donde está el clon). El scheduler se creó desde `~/code/femiscraper`, así que el
+mount y el `cd` coinciden.
 
 ---
 
@@ -475,7 +475,7 @@ estadístico y este volumen de anotación (`docs/subclasificador-tipo-caso.md`).
 
 | Aspecto | Valor | Fuente |
 |---|---|---|
-| Modelo | `openai/deepseek-v4-flash` vía OpenCode Go (`https://opencode.ai/zen/go/v1`), mismo proveedor que el chatbot | `config.py` |
+| Modelo | `openai/deepseek-v4.1-flash` en producción (`LLM_MODEL`; el default de `config.py` sigue en `openai/deepseek-v4-flash`, que el proveedor dejó de servir a fines de octubre de 2026) vía OpenCode Go (`https://opencode.ai/zen/go/v1`), mismo proveedor que el chatbot | `config.py`, `.env` |
 | Cliente | LiteLLM `completion`, `temperature=0.1`, `max_tokens=4096`, `timeout=LLM_TIMEOUT` (120 s), `num_retries=LLM_NUM_RETRIES` (2) | `llm/extractor.py` |
 | Headers | `x-opencode-session` aleatorio por request + `User-Agent: femiscraper/1.0` (exigidos por el proveedor desde 2026-09-07) | ídem |
 | Prompt | `data/prompt_ufem.md`, versionado en git (copiado a la imagen `serve`) | `llm/prompt.py`, `Dockerfile` |
@@ -770,7 +770,7 @@ En los contenedores, `DB_URL` se fija a `postgresql+psycopg://femiscraper:${POST
 el `DB_URL` del `.env` apunta a `localhost`, que dentro de un contenedor es el propio contenedor
 (guard: `tests/test_compose_db_url.py`).
 
-### 12.3 Estado en Mordor (2026-10-12)
+### 12.3 Estado en producción (Mordor, el servidor del proyecto)
 
 | Contenedor | Estado | Imagen construida | Notas |
 |---|---|---|---|
@@ -882,7 +882,7 @@ regresión (`tests/test_scheduler_config.py`, `tests/test_compose_db_url.py`,
   servicios. El reindexado completo se hace desde otra máquina, contra la base por túnel SSH:
 
   ```bash
-  ssh -f -N -L 5433:127.0.0.1:5432 mordor
+  ssh -f -N -L 5433:127.0.0.1:5432 <servidor>
   # DB_URL apuntando a localhost:5433 con la clave del .env del servidor
   uv run alembic upgrade head                       # si hay migraciones pendientes
   uv run python -m femiscraper.main embed --reindexar --threads 8 \
@@ -946,22 +946,21 @@ contra los vectores de e5 guardados en la base).
 | Rechazo y duda separados | Antes eran indistinguibles y las procesadas volvían a la cola |
 | UFEM solo en `femicidio`/`tentativa` | El LLM inventaba datos en notas que no eran casos (`0008`) |
 | `extraer` al final del `ingest` y degradable | El enriquecimiento no debe frenar la ingesta ni el RAG |
-| Mismo LLM y proveedor que el chatbot | Una sola dependencia de proveedor (ADR-001 del vault) |
+| Mismo LLM y proveedor que el chatbot | Una sola dependencia de proveedor (ADR-001 del chatbot Siempre Vivas) |
 | Advisory lock en `ingest` | Corridas de cron sin solapamiento |
 | MCP en 8001 | Convive con servicios del chatbot en 8000 |
 | Generación fuera de femiscraper | El MCP devuelve datos estructurados; el chatbot redacta (`docs/superpowers/specs/2026-05-25-f5-retrieval-eval-design.md`) |
 
 ### 15.3 Criterios de alcance de la co-directora
 
-Registrados en el vault del proyecto (`Plan de pasos - 2026-10-12`, sesión B1) y en
+Registrados en la documentación del Trabajo Final (sesión de validación del 12/10) y en
 `data/rag_eval_set.yaml` / `docs/eval_retrieval.md`:
 
 - **Hechos ocurridos fuera de Jujuy se excluyen** (cuenta el lugar del hecho, no el del juicio). Se
-  aplicó al set de evaluación y, a mano, a dos notas del corpus. **No está implementado en la
-  clasificación automática:** el prompt de la capa 2 pide registrar la localidad pero no rechaza por
-  provincia.
-- **La violencia obstétrica entra en el alcance.** Decisión registrada en el vault; no aparece en el
-  prompt ni en el protocolo de etiquetado del repo (a verificar si hace falta reflejarla).
+  aplicó al set de evaluación y, desde el 2026-11-15, la capa 2 marca cada nota relevante con
+  `fuera_de_jujuy` (prompt v6): las notas se conservan y el MCP permite excluirlas.
+- **La violencia obstétrica entra en el alcance.** Desde el prompt v7 (2026-11-22), la muerte de una
+  mujer en su atención obstétrica con denuncia o reclamo de justicia va a duda, para revisión humana.
 - **El informe no publica conteos de femicidios** (notas ≠ casos).
 - Cobertura judicial de un femicidio confirmado = `femicidio` (decisión del 2026-08-30,
   `docs/capa2-llm.md`).
@@ -1010,7 +1009,7 @@ Los changes completados están en `openspec/changes/archive/` (31 changes).
 | 10 medios digitales de Jujuy | Fuente de las noticias | Pública |
 | PostgreSQL 16 + pgvector | Persistencia e índice vectorial | `DB_URL` |
 | Hugging Face Hub | Descarga de los pesos de e5 (caché en volumen `hf_cache`) | Ninguna |
-| OpenCode Go (DeepSeek V4 Flash) | Capa 2 | `OPENCODE_GO_API_KEY` |
+| OpenCode Go (DeepSeek V4.1 Flash) | Capa 2 | `OPENCODE_GO_API_KEY` |
 | VoyageAI / OpenAI | Embeddings alternativos (no usados en producción) | API keys opcionales |
 | Chatbot Siempre Vivas | Consumidor del MCP y generador de respuestas | Sin autenticación en el MCP |
 

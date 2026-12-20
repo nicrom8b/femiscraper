@@ -1,7 +1,7 @@
 [project]
 name = "femiscraper"
 version = "0.1.0"
-description = "Add your description here"
+description = "Recolección, clasificación y búsqueda semántica de noticias sobre femicidios en Jujuy, expuestas mediante MCP"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

@@ -3,10 +3,6 @@
     "femiscraper": {
       "type": "http",
       "url": "http://localhost:8001/mcp"
-    },
-    "whimsical-desktop": {
-      "type": "http",
-      "url": "http://localhost:21190/mcp"
     }
   }
 }

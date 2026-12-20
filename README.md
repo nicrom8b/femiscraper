@@ -1,9 +1,21 @@
 # femiscraper
 
-Backend del Trabajo Final *Sistema RAG+MCP para extracción de noticias sobre femicidios en Jujuy*
-(Licenciatura en Ingeniería Informática, Universidad Nacional de Jujuy).
+[![CI](https://github.com/nicrom8b/femiscraper/actions/workflows/ci.yml/badge.svg)](https://github.com/nicrom8b/femiscraper/actions/workflows/ci.yml)
+[![Licencia: GPL v3](https://img.shields.io/badge/licencia-GPLv3-blue.svg)](LICENSE)
+[![MCP público](https://img.shields.io/badge/MCP-mcp.siempre--vivas.com-6f42c1)](#servidor-mcp)
+[![Citar](https://img.shields.io/badge/citar-CITATION.cff-green)](CITATION.cff)
 
-- **Alumno:** Jorge Justino Riera (LU 5575)
+Recolección, clasificación y búsqueda semántica de noticias sobre femicidios y violencia de género
+en la provincia de Jujuy (Argentina), expuestas a agentes conversacionales mediante el
+**Model Context Protocol (MCP)**.
+
+Es el backend del Trabajo Final *Sistema RAG+MCP para extracción de noticias sobre femicidios en
+Jujuy* (Licenciatura en Ingeniería Informática, Facultad de Ingeniería, Universidad Nacional de
+Jujuy). En producción lo consume el chatbot del proyecto de extensión
+[Siempre Vivas](https://chat.siempre-vivas.com), y cualquier cliente MCP puede consultarlo en
+`https://mcp.siempre-vivas.com/mcp` (ver [Servidor MCP](#servidor-mcp)).
+
+- **Autor:** Jorge Justino Riera (LU 5575)
 - **Director:** Dr. José Federico Medrano · **Co-directora:** Dra. Carina Elizabeth Gomez
 - **Inicio:** abril de 2026
 - **Marco:** metodología de contra-datos de la tesis doctoral de Gómez (2023)
@@ -30,7 +42,7 @@ flowchart LR
     SCR --> C1["classify · capa 1<br/>TF-IDF + regresión logística<br/>relevante / irrelevante"]
     C1 -->|relevante| EMB["embed<br/>multilingual-e5-base<br/>pgvector"]
     C1 -->|irrelevante| X((descartada))
-    EMB --> C2["extraer · capa 2<br/>DeepSeek V4 Flash<br/>tipo_caso + campos UFEM"]
+    EMB --> C2["extraer · capa 2<br/>DeepSeek V4.1 Flash<br/>tipo_caso + campos UFEM"]
     C2 -->|no_aplica| X
     EMB --> MCP["servidor MCP :8001<br/>5 tools"]
     C2 --> MCP
@@ -44,15 +56,18 @@ flowchart LR
    dimensiones) en PostgreSQL + pgvector con índice HNSW. Cada nota se indexa completa: se limpia
    el relleno, se parte en fragmentos solapados y se guarda un vector por fragmento con el título
    antepuesto (la búsqueda devuelve notas, puntuadas por su mejor fragmento).
-4. **Capa 2** (`extraer`): un LLM (DeepSeek V4 Flash vía OpenCode Go) clasifica `tipo_caso`
+4. **Capa 2** (`extraer`): un LLM (DeepSeek V4.1 Flash vía OpenCode Go; V4 Flash hasta fines de
+   octubre de 2026) clasifica `tipo_caso`
    (`femicidio`, `tentativa`, `contexto`), extrae campos UFEM (víctima, agresor, vínculo,
    modalidad, lugar, estado judicial) y rechaza como `no_aplica` los falsos positivos de la capa 1.
-   F1 macro 0,928 contra 73 etiquetas doradas (`docs/capa2-llm.md`, prompt v5).
+   F1 macro 0,928 contra 73 etiquetas doradas con el prompt v5; la v7, vigente, da 0,927 y 0,928
+   en dos corridas con V4.1 (`docs/capa2-llm.md`).
 5. **Servidor MCP** (`mcp-serve`): 5 tools de búsqueda semántica, léxica, por filtros, detalle y
    agregados.
 
 Las cuatro primeras etapas corren juntas con `ingest`, dos veces por día, desde un scheduler en
-Docker. Corpus al 2026-10-12: 5.196 noticias, 716 relevantes, 715 en el índice semántico.
+Docker. Corpus al 19 de diciembre de 2026: 21.589 noticias publicadas desde enero de 2021, de las
+cuales 2.645 son relevantes, todas indexadas en 6.404 fragmentos.
 
 Detalle técnico completo: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
@@ -259,18 +274,14 @@ documentación.
 | `LLM_MAX_TOKENS` | no | `8192` | Tope de tokens por llamada; incluye los tokens de razonamiento del modelo |
 | `VOYAGE_API_KEY` / `OPENAI_API_KEY` | no | vacío | Solo para embeddings comerciales (no usados en producción) |
 
-> [!warning]
-> `.env.example` trae `LLM_UMBRAL_CONFIANZA=0.0`, que desactiva la abstención. Usar `0.6`, el valor
-> del código y de producción (ver `docs/capa2-llm.md`).
-
 ## Tests
 
 ```bash
 docker compose up -d postgres
 uv run alembic upgrade head
-uv run pytest                     # suite completa (~400 tests)
+uv run pytest                     # suite completa (~690 tests)
 uv run pytest -m "not slow"       # sin los tests que cargan el modelo e5 real
-uv run pytest tests/rag/test_integration.py -m slow   # requiere el modelo en /tmp/multilingual-e5-base
+uv run pytest tests/rag/test_integration.py -m slow   # requiere el modelo en /tmp/multilingual-e5-base (si falta, se saltean)
 ./scripts/setup_e5_model.sh       # descarga ese modelo con curl
 uv run ruff check femiscraper/ tests/
 uv run alembic check              # models.py en sync con las migraciones
@@ -299,7 +310,7 @@ noticias en vez de 206 (`docs/eval_retrieval.md` § 9).
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Arquitectura, modelo de datos, clasificación, MCP, despliegue, operación, decisiones y limitaciones |
 | [docs/README.md](docs/README.md) | Índice de todos los documentos de `docs/` (resultados, ADRs, postmortems, protocolos) |
-| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Convenciones de desarrollo y de trabajo con agentes, workflow OpenSpec |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Convenciones de desarrollo y de trabajo con agentes de programación, workflow OpenSpec |
 | `openspec/specs/` | Especificaciones vigentes por capacidad |
 | `openspec/changes/` | Cambios en curso; los terminados en `archive/` |
 
@@ -315,6 +326,44 @@ noticias en vez de 206 (`docs/eval_retrieval.md` § 9).
 | `data/rag_eval_set.yaml` | Set de evaluación de retrieval validado por la co-directora |
 | `CLAUDE.md` / `AGENTS.md` | Instrucciones para agentes |
 
+El desarrollo se hizo con agentes de programación (Claude Code y OpenCode) guiados por
+especificaciones: cada cambio pasó por una propuesta, un diseño y una lista de tareas en
+`openspec/` antes de implementarse. `AGENTS.md`, `CLAUDE.md` y `.claude/` son las instrucciones que
+usaron esos agentes y se conservan como parte del método.
+
+## Datos y contenido de terceros
+
+- `dataset_tipo_caso.csv` y `tests/fixtures/html/` incluyen el texto completo de noticias publicadas
+  por medios digitales de Jujuy. **Ese contenido pertenece a cada medio**: se incluye solo para
+  reproducir las evaluaciones y las pruebas, con fines académicos. La licencia del repositorio cubre
+  el código, no esos textos.
+- Las noticias nombran a víctimas y a personas imputadas tal como las publicaron los medios. Son
+  hechos de violencia de género: no republiques esos datos fuera de contexto ni los uses para
+  identificar o exponer a nadie.
+- El corpus de producción no se distribuye como archivo; se consulta por el servidor MCP público.
+- La planilla con las etiquetas de la capa 1 (`dataset_labels_binario.csv`) no está versionada.
+
+Si representás a un medio y querés que se retire contenido, abrí un
+[issue](https://github.com/nicrom8b/femiscraper/issues).
+
+## Cómo citar
+
+Si usás este código o sus resultados, citá el repositorio. GitHub arma la cita a partir de
+[`CITATION.cff`](CITATION.cff) (botón *Cite this repository*). En BibTeX:
+
+```bibtex
+@software{riera2026femiscraper,
+  author  = {Riera, Jorge Justino},
+  title   = {femiscraper: recolección, clasificación y búsqueda semántica de noticias sobre femicidios en Jujuy, expuestas mediante MCP},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/nicrom8b/femiscraper},
+  license = {GPL-3.0}
+}
+```
+
 ## Licencia
 
-Ver [LICENSE](LICENSE).
+El código se distribuye bajo la licencia [GNU GPL v3](LICENSE). El contenido de las noticias
+incluidas en el repositorio pertenece a cada medio (ver
+[Datos y contenido de terceros](#datos-y-contenido-de-terceros)).
